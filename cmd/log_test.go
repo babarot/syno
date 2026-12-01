@@ -20,6 +20,7 @@ type fakeLogs struct {
 	total     int
 	logsErr   error
 	alerts    []dsm.LoginAlert
+	conns     []dsm.Connection
 	users     []dsm.User
 	usersErr  error
 	ethers    []dsm.Ethernet
@@ -41,6 +42,8 @@ func (f *fakeLogs) OldestLog(context.Context, string) (string, error) {
 }
 
 func (f *fakeLogs) LoginAlerts(context.Context) ([]dsm.LoginAlert, error) { return f.alerts, nil }
+
+func (f *fakeLogs) Connections(context.Context) ([]dsm.Connection, error) { return f.conns, nil }
 
 func (f *fakeLogs) Users(context.Context) ([]dsm.User, error) { return f.users, f.usersErr }
 
@@ -406,5 +409,48 @@ func TestLogCmdRawFlag(t *testing.T) {
 	}
 	if f := newLogCmd().Flags().Lookup("show-unknown-users"); f == nil || !f.Hidden {
 		t.Error("--show-unknown-users is not a hidden flag")
+	}
+}
+
+func TestReadConnections(t *testing.T) {
+	f := fakeConnectionNAS()
+	f.conns = []dsm.Connection{
+		{Who: "alice", From: "laptop(192.168.1.37)", Type: "SMB3", Protocol: "SMB", Descr: "media", Time: "2026/11/29 11:19:49", Connected: true},
+		{Who: "mallory", From: "203.0.113.7", Type: "HTTP/HTTPS", Descr: "DiskStation Manager", Time: "2026/11/29 01:57:12",
+			UserAgent: strings.Repeat("A", 300)},
+		{Who: "bob", From: "2001:db8:1:2::50", Type: "HTTP/HTTPS", Time: "2026/11/28 10:00:00"},
+	}
+	opts := mcpLogOptions()
+	opts.Type = "current"
+	out, err := readLog(context.Background(), testHost, f, opts, logNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok := out.(*connectionReport)
+	if !ok {
+		t.Fatalf("got %T", out)
+	}
+	b, _ := json.Marshal(r)
+	if bytes.Contains(b, []byte("mallory")) {
+		t.Errorf("an unknown user reached the output: %s", b)
+	}
+	if len(r.Connections) != 3 {
+		t.Fatalf("connections = %+v", r.Connections)
+	}
+	if c := r.Connections[0]; c.User != "alice" || c.Class != "lan" || !c.Connected || c.Client != "media" {
+		t.Errorf("alice = %+v", c)
+	}
+	if c := r.Connections[1]; c.User != unknownUser || c.Class != "public" || len([]rune(c.UserAgent)) != 203 {
+		t.Errorf("unknown user = %+v", c)
+	}
+	if c := r.Connections[2]; c.Class != "nas-prefix" {
+		t.Errorf("bob = %+v", c)
+	}
+	var buf bytes.Buffer
+	if err := printConnections(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "laptop(192.168.1.37)") || !strings.Contains(buf.String(), "TIME") {
+		t.Errorf("output:\n%s", buf.String())
 	}
 }

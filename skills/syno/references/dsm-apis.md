@@ -15,8 +15,6 @@ Ask the user before calling any of them (see SKILL.md), and pick only the fields
 | UPS | `SYNO.Core.ExternalDevice.UPS` | `get` | Charge and runtime when a UPS is connected. |
 | Load averages and per-device usage | `SYNO.Core.System.Utilization` | `get` | More detail than `syno status`. |
 | Fan mode | `SYNO.Core.Hardware.FanSpeed` | `get` | |
-| Services and whether they run | `SYNO.Core.Service` | `get` | |
-| SMB settings | `SYNO.Core.FileServ.SMB` | `get` | |
 
 ## Do not call
 

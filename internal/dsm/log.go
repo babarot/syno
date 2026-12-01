@@ -142,3 +142,38 @@ func (c *Client) LoginAlerts(ctx context.Context) ([]LoginAlert, error) {
 	}
 	return listOf[LoginAlert]("SYNO.SecurityAdvisor.LoginActivity", "list", raw, "items")
 }
+
+// Connection is one entry of SYNO.Core.CurrentConnection list: a client
+// connected now or recently. The device ID ("did") and process ID are left
+// out.
+type Connection struct {
+	// Who is the user. It is a local user, as far as seen, but is masked
+	// like any user name in a log.
+	Who string `json:"who"`
+	// From is the client address, which can be "host(address)".
+	From string `json:"from"`
+	// Type is like "SMB3" or "HTTP/HTTPS", and Protocol like "SMB".
+	Type     string `json:"type"`
+	Protocol string `json:"protocol"`
+	// Descr is what the client uses, like a shared folder or
+	// "DiskStation Manager".
+	Descr    string `json:"descr"`
+	Location string `json:"location"`
+	// Time is the last activity, like "2026/11/29 11:19:49".
+	Time      string `json:"time"`
+	FirstTime string `json:"first_login_time"`
+	// Connected is whether the client is connected now; the list holds
+	// recent ones too.
+	Connected bool `json:"is_current_connected"`
+	// UserAgent is sent by the client, so it is untrusted input.
+	UserAgent string `json:"user_agent"`
+}
+
+// Connections lists the clients connected now or recently.
+func (c *Client) Connections(ctx context.Context) ([]Connection, error) {
+	var raw json.RawMessage
+	if err := c.Call(ctx, "SYNO.Core.CurrentConnection", 1, "list", allItems, &raw); err != nil {
+		return nil, err
+	}
+	return listOf[Connection]("SYNO.Core.CurrentConnection", "list", raw, "items")
+}

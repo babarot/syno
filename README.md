@@ -281,31 +281,37 @@ syno account list --json
 
 ### access
 
-Shows how the NAS can be reached from outside: QuickConnect and the services it exposes, UPnP and the port forwarding DSM set up on the router, DDNS host names, reverse proxy rules, SSH and Telnet, the firewall, auto block, and the addresses of the NAS. An IPv6 address marked `(global)` can be reached from the internet unless the router blocks it.
+Shows how the NAS can be reached, on the LAN and from outside: QuickConnect and the services it exposes, UPnP and the port forwarding DSM set up on the router, DDNS host names, reverse proxy rules, SSH and Telnet, the system services that run (SMB, NFS, AFP and FTP with their main settings), the firewall, auto block, account protection, and the addresses of the NAS. An IPv6 address marked `(global)` can be reached from the internet unless the router blocks it.
 
 ```console
 $ syno access
-QuickConnect    off
-  ID            mynas
-  relay         on
-  services      mobile_apps, dsm_portal
-  UPnP          on (cloudstation)
-Router          not set up in DSM
-  forwarding    none (unverified)
-DDNS            none
-Reverse proxy   1
-  app           https://app.example.com:443 -> http://localhost:3001
-SSH             on, port 22
-Telnet          off
-Firewall        off (profile default)
-Auto block      on, after 10 failed sign-ins within 5 minutes
+QuickConnect       off
+  ID               mynas
+  relay            on
+  services         mobile_apps, dsm_portal
+  UPnP             on (cloudstation)
+Router             not set up in DSM
+  forwarding       none (unverified)
+DDNS               none
+Reverse proxy      1
+  app              https://app.example.com:443 -> http://localhost:3001
+SSH                on, port 22
+Telnet             off
+Firewall           off (profile default)
+Auto block         on, after 10 failed sign-ins within 5 minutes
+Services           chronyd, nfs-server, pkg-synosamba-smbd, rsyncd, snmpd (static)
+  SMB              on, protocol 1 to 3 (DSM's numbers)
+  NFS              on, v4 too
+  AFP              off
+  FTP              off
+Account protection off
 Addresses
-  eth0          192.168.1.10, 2001:db8:1:2::10 (global), fe80::10
+  eth0             192.168.1.10, 2001:db8:1:2::10 (global), fe80::10
 
-The NAS cannot see the router: ports forwarded on it by hand, its firewall for IPv6, and whether the NAS can actually be reached from the internet. Check those on the router, or by connecting from outside.
+The NAS cannot see the router: ports forwarded on it by hand, its firewall for IPv6, and whether the NAS can actually be reached from the internet. Check those on the router, or by connecting from outside. A service on the LAN can be reached from outside too, when the router forwards its port or does not block connections to a global IPv6 address of the NAS.
 ```
 
-The provider credentials of DDNS and the custom headers of reverse proxy rules are not shown. DDNS records and port forwarding rules are marked unverified, since their fields have not been checked against a NAS that has them.
+The provider credentials of DDNS and the custom headers of reverse proxy rules are not shown. SMB versions are shown as DSM's numbers, since how they map to SMB1, SMB2 and SMB3 has not been checked. DDNS records and port forwarding rules are marked unverified, since their fields have not been checked against a NAS that has them.
 
 ```bash
 syno access --json
@@ -341,7 +347,7 @@ TIME                  USER     KIND             CLASS   MESSAGE
 2026/11/29 22:55:40   SYSTEM   connect-failed   lan     Host [192.168.1.26] failed to connect via [SMB] due to [SMB1 not permitted].
 ```
 
-`--kind` shows only lines of some kinds, such as `--kind sign-in,sign-in-failed`. `--type system` reads the system log, which records tasks and users created, updates and restarts, and `--type login` lists the sign-ins Security Advisor found unusual. `--since` and `--until` take a date, a time, or a duration back from now such as `24h` or `7d`; the period defaults to the last 7 days. DSM keeps only so many lines, so the output says where the log starts.
+`--kind` shows only lines of some kinds, such as `--kind sign-in,sign-in-failed`. `--type system` reads the system log, which records tasks and users created, updates and restarts, `--type login` lists the sign-ins Security Advisor found unusual, and `--type current` lists the clients connected now or recently with the class of their address. `--since` and `--until` take a date, a time, or a duration back from now such as `24h` or `7d`; the period defaults to the last 7 days. DSM keeps only so many lines, so the output says where the log starts.
 
 The lines hold text anyone can type at a sign-in page, and an AI agent may read the output of the command as well as that of `syno_logs`. Both therefore show a user name that is not a local user as `unknown-user`, a connection log line that matches no known template as `(unparsed line)`, and cut user agents to 200 characters. `--raw` shows the lines as DSM wrote them; run it yourself rather than through an agent. A class of `lan` does not prove a connection came from inside: VPN clients, tunnels and reverse proxies make outside clients look local.
 
