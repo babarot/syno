@@ -311,6 +311,44 @@ The provider credentials of DDNS and the custom headers of reverse proxy rules a
 syno access --json
 ```
 
+### log
+
+Summarizes the log lines of a period and shows the newest of them. `--type connection` (the default) reads the connection log: each line gets a kind (`sign-in`, `sign-in-failed`, `share-access`, `connect-failed` or `other`) and the class of the address it came from (`lan`, `link-local`, `loopback`, `nas-prefix` for the NAS's own IPv6 prefix, `cgnat`, `public` or `unknown`). The summary counts every line of the period, not only those shown.
+
+```console
+$ syno log --since 2026-11-19 --until 2026-11-30 --limit 3
+Connection log, 2026-11-19T00:00:00+09:00 to 2026-11-30T00:00:00+09:00: 916 lines; the log starts at 2026/09/13 02:04:03
+
+KIND       sign-in 16, share-access 19, connect-failed 881
+USER       SYSTEM 881, alice 29, bob 6
+CLASS      lan 914, nas-prefix 2
+
+SOURCE                     CLASS        LINES
+192.168.1.26               lan          881
+laptop(192.168.1.37)       lan          27
+192.168.1.46               lan          4
+2001:db8:1:2::50           nas-prefix   2
+
+LINES   PATTERN
+881     Host [X] failed to connect via [X] due to [X].
+19      User [X] from [X] via [X] accessed shared folder [X].
+11      User [X] from [X] signed in to [X] successfully via [X].
+5       User [X] from [X] logged in successfully via [X].
+
+TIME                  USER     KIND             CLASS   MESSAGE
+2026/11/29 22:55:41   SYSTEM   connect-failed   lan     Host [192.168.1.26] failed to connect via [SMB] due to [SMB1 not permitted].
+2026/11/29 22:55:41   SYSTEM   connect-failed   lan     Host [192.168.1.26] failed to connect via [SMB] due to [SMB1 not permitted].
+2026/11/29 22:55:40   SYSTEM   connect-failed   lan     Host [192.168.1.26] failed to connect via [SMB] due to [SMB1 not permitted].
+```
+
+`--kind` shows only lines of some kinds, such as `--kind sign-in,sign-in-failed`. `--type system` reads the system log, which records tasks and users created, updates and restarts, and `--type login` lists the sign-ins Security Advisor found unusual. `--since` and `--until` take a date, a time, or a duration back from now such as `24h` or `7d`; the period defaults to the last 7 days. DSM keeps only so many lines, so the output says where the log starts.
+
+The lines hold text anyone can type at a sign-in page. A user name that is not a local user is shown as `unknown-user` unless `--show-unknown-users` is given, and `syno_logs` always does so, also replacing connection log lines that match no known template with `(unparsed line)` and cutting user agents to 200 characters. A class of `lan` does not prove a connection came from inside: VPN clients, tunnels and reverse proxies make outside clients look local.
+
+```bash
+syno log --json
+```
+
 ### wake
 
 Starts the NAS with a Wake-on-LAN magic packet, broadcast on the local network. No login is needed. `syno login` saves the MAC addresses of the NAS in the profile for this, since they cannot be asked for while the NAS is off; for a profile saved before, the ARP table of this machine or `--mac` is used.
@@ -360,10 +398,11 @@ Runs an MCP server over stdio, so that an AI assistant such as Claude Code can a
 | `syno_shares` | `syno share list --json`, with `recycle` |
 | `syno_accounts` | `syno account list --json` |
 | `syno_access` | `syno access --json` |
+| `syno_logs` | `syno log --json`, with `type`, `since`, `until`, `keyword`, `kinds` and `limit` (default 100); always hides unknown user names |
 | `syno_api_list` | `syno api --list --json`, with `filter`, under `apis` next to `host` |
 | `syno_api` | `syno api`, under `data` next to `host`; only with `--allow-api` |
 
-`syno_api` lets the assistant answer what the other tools do not cover, such as backups or logs, and is off unless the server is started with `--allow-api`. Even DSM methods that only read can return secrets, such as the environment variables of containers or the passwords in notification, DDNS and backup settings, and what a tool returns is sent to the provider of the AI. Turn it on only if you accept that. `syno_api` then calls only the methods whose name says they read (`list`, `get`, `info`, `load_info`, `query`, `status`, and ones starting with `get_`, `list_` or `load_`), which lowers the chance of changing the NAS without ruling it out.
+`syno_api` lets the assistant answer what the other tools do not cover, such as backups, and is off unless the server is started with `--allow-api`. Even DSM methods that only read can return secrets, such as the environment variables of containers or the passwords in notification, DDNS and backup settings, and what a tool returns is sent to the provider of the AI. Turn it on only if you accept that. `syno_api` then calls only the methods whose name says they read (`list`, `get`, `info`, `load_info`, `query`, `status`, and ones starting with `get_`, `list_` or `load_`), which lowers the chance of changing the NAS without ruling it out.
 
 Each tool call uses the profile given by `--profile` or `SYNO_PROFILE`, or else the current profile at the time of the call, and every answer has the `host` it came from. The server starts without a profile too; its tools then answer that `syno login` is needed, and work once you have logged in. Register one server per NAS:
 
@@ -426,7 +465,7 @@ Unknown keys are errors, so a typo does not go unnoticed. `--skip` adds to `doct
 - To avoid pinning, connect with a host name that has a valid certificate, for example `syno login --host https://nas.example.com:5001`.
 - `syno login` refuses plain HTTP unless `--allow-http` is given, since the password would be sent in clear text.
 - `syno dashboard` listens on `127.0.0.1` only, and answers only requests for that host and port, which stops pages of other sites from reaching it through DNS rebinding. The URL it prints carries a random token, which the page trades for an `HttpOnly`, `SameSite=Strict` cookie, so a user or program on the machine that has not seen the URL cannot read the page. The page offers no way to call other DSM APIs, and shows no serial numbers.
-- The commands and MCP tools other than `syno api` and `syno_api` return only the fields syno decodes, and leave out those that can hold secrets, such as the script a scheduled task runs or the credentials of a DDNS provider. They do return personal data such as user names and email addresses, which `syno mcp` sends to the provider of the AI.
+- The commands and MCP tools other than `syno api` and `syno_api` return only the fields syno decodes, and leave out those that can hold secrets, such as the script a scheduled task runs or the credentials of a DDNS provider. They do return personal data such as user names, email addresses and the addresses in logs, which `syno mcp` sends to the provider of the AI.
 - `discover` and `api --list` do not verify certificates. They only read `SYNO.API.Info`, which needs no login, and send no credentials.
 
 ## Compatibility

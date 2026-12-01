@@ -10,7 +10,6 @@ Ask the user before calling any of them (see SKILL.md), and pick only the fields
 | Snapshots of a shared folder | `SYNO.Core.Share.Snapshot` | `list` | Needs `name=<share>`. |
 | Groups other than administrators | `SYNO.Core.Group` | `list` | Use `syno account list` for users, administrators and tasks. |
 | Hyper Backup tasks | `SYNO.Backup.Task` | `list` | Needs `-v 1`; the latest version answers code 103. |
-| System log | `SYNO.Core.SyslogClient.Log` | `list` | Has counts of info, warning and error entries. |
 | Network settings: gateway, DNS | `SYNO.Core.Network` | `get` | |
 | Network interfaces | `SYNO.Core.Network.Interface` | `list` | |
 | UPS | `SYNO.Core.ExternalDevice.UPS` | `get` | Charge and runtime when a UPS is connected. |
