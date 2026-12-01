@@ -40,11 +40,11 @@ const logReadTimeout = 2 * time.Minute
 
 func newLogCmd() *cobra.Command {
 	var (
-		asJSON   bool
-		opts     logOptions
-		since    string
-		until    string
-		showUser bool
+		asJSON bool
+		opts   logOptions
+		since  string
+		until  string
+		raw    bool
 	)
 
 	c := &cobra.Command{
@@ -60,8 +60,13 @@ the summary counts lines by kind, user, class, source and pattern over the
 whole period, not only the lines shown. --type system reads the system log.
 --type login lists the sign-ins Security Advisor found unusual.
 
-The lines hold text typed at sign-in pages, so a user name that is not a
-local user is shown as unknown-user, unless --show-unknown-users is given.
+The lines hold text typed at sign-in pages, which anyone who can reach the
+NAS can write, and an AI agent may read this output. So a user name that is
+not a local user is shown as unknown-user, a connection log line that
+matches no known template as (unparsed line), and user agents are cut to
+200 characters, as syno_logs does. --raw shows the lines as DSM wrote them;
+use it yourself, and do not let an agent run it.
+
 A class of lan does not mean the connection came from inside: VPN clients,
 tunnels and reverse proxies make outside clients look local.
 
@@ -84,7 +89,7 @@ only so many lines.`,
 			if opts.To, err = parseLogTime(until, now); err != nil {
 				return fmt.Errorf("--until: %w", err)
 			}
-			opts.MaskUnknownUsers = !showUser
+			opts.setMasking(!raw)
 			out, err := listLog(cmd.Context(), opts, now)
 			if err != nil {
 				return err
@@ -111,9 +116,29 @@ only so many lines.`,
 	c.Flags().StringVar(&opts.Keyword, "keyword", "", "Keep only lines that contain this, as DSM matches it")
 	c.Flags().StringSliceVar(&opts.Kinds, "kind", nil, "Show only lines of these kinds (sign-in, sign-in-failed, share-access, connect-failed, other); the summary still counts all")
 	c.Flags().IntVar(&opts.Limit, "limit", 50, "Number of lines to show, the newest first")
-	c.Flags().BoolVar(&showUser, "show-unknown-users", false, "Show user names that are not local users as typed")
+	c.Flags().BoolVar(&raw, "raw", false, "Show the lines as DSM wrote them, with typed text unmasked; not for AI agents")
+	// --show-unknown-users is the name --raw had before it covered more
+	// than user names.
+	c.Flags().BoolVar(&raw, "show-unknown-users", false, "Same as --raw")
+	_ = c.Flags().MarkHidden("show-unknown-users")
 
 	return c
+}
+
+// userAgentLimit is how many characters of a user agent are shown when
+// masking.
+const userAgentLimit = 200
+
+// setMasking turns on or off everything that hides typed text: unknown user
+// names, unparsed lines and long user agents. syno_logs always masks, and so
+// does syno log unless --raw is given, since an agent may read either.
+func (o *logOptions) setMasking(on bool) {
+	o.MaskUnknownUsers = on
+	o.MaskUnparsed = on
+	o.UserAgentLimit = 0
+	if on {
+		o.UserAgentLimit = userAgentLimit
+	}
 }
 
 // logOptions selects what syno log reads and how it shows it.

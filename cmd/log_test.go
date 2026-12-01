@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -371,4 +372,39 @@ func asLoginReport(t *testing.T, out any) *loginReport {
 		t.Fatalf("got %T, want *loginReport", out)
 	}
 	return r
+}
+
+func TestSetMasking(t *testing.T) {
+	var o logOptions
+	o.setMasking(true)
+	if !o.MaskUnknownUsers || !o.MaskUnparsed || o.UserAgentLimit != userAgentLimit {
+		t.Errorf("masking on: %+v", o)
+	}
+	o.setMasking(false)
+	if o.MaskUnknownUsers || o.MaskUnparsed || o.UserAgentLimit != 0 {
+		t.Errorf("masking off: %+v", o)
+	}
+}
+
+// The command masks unless --raw, or its old name, is given.
+func TestLogCmdRawFlag(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		raw  bool
+	}{
+		{nil, false},
+		{[]string{"--raw"}, true},
+		{[]string{"--show-unknown-users"}, true},
+	} {
+		c := newLogCmd()
+		if err := c.Flags().Parse(tt.args); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Flags().Lookup("raw").Value.String(); got != strconv.FormatBool(tt.raw) {
+			t.Errorf("%v: raw = %s, want %v", tt.args, got, tt.raw)
+		}
+	}
+	if f := newLogCmd().Flags().Lookup("show-unknown-users"); f == nil || !f.Hidden {
+		t.Error("--show-unknown-users is not a hidden flag")
+	}
 }
