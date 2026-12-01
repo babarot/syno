@@ -24,6 +24,7 @@ Each tool call and command uses the profile given by `--profile` or `SYNO_PROFIL
 - Containers of Container Manager: `syno container list` (`syno_containers`). Add `--usage` (`usage`) for the CPU and memory each running one uses.
 - Package updates: `syno package list` (`syno_packages`).
 - Shared folders and the space each uses: `syno share list` (`syno_shares`). Add `--recycle` (`recycle`) for what emptying the recycle bins would free.
+- Users, administrators, 2FA and the tasks of Task Scheduler: `syno account list` (`syno_accounts`). `root_script` marks a user-defined script that runs as root. The script itself is not returned: to know what a task does, ask the user to open it in DSM.
 
 Start broad and narrow down: a warning in doctor tells you which part to look at in status. In the answer, give the numbers and where they come from (the doctor check, or the field of status), and say which `host` answered when there is more than one NAS.
 
@@ -37,7 +38,7 @@ Before running one, tell the user which containers you would act on and what you
 
 ## Questions the commands do not cover
 
-Shared folders, users, backups, logs, network and other DSM settings are only reachable through the DSM Web API. [references/dsm-apis.md](references/dsm-apis.md) lists APIs known to answer such questions.
+Backups, logs, network and other DSM settings are only reachable through the DSM Web API. [references/dsm-apis.md](references/dsm-apis.md) lists APIs known to answer such questions.
 
 1. Find candidates with `syno api --list <keyword>` or `syno_api_list`. The list has no secrets, so use it freely.
 2. Before calling an API, ask the user. Even methods that only read can return secrets, such as the environment variables of containers or passwords in notification, DDNS and backup settings, and everything you read is sent to the provider of your model. Say which API you want to call and why, and call it only with their consent. Do not call APIs that exist to hold credentials, and use `syno container list` rather than `SYNO.Docker.Container`, which returns environment variables.

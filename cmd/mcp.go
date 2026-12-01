@@ -71,6 +71,7 @@ type backend interface {
 	Containers(ctx context.Context, opts containerListOptions) (any, error)
 	Packages(ctx context.Context, outdated bool) (any, error)
 	Shares(ctx context.Context, recycle bool) (any, error)
+	Accounts(ctx context.Context) (any, error)
 	APIList(ctx context.Context, filter string) (any, error)
 	API(ctx context.Context, api, method string, version int, params url.Values) (any, error)
 }
@@ -158,6 +159,12 @@ func (b *nasBackend) Shares(ctx context.Context, recycle bool) (any, error) {
 	return out, err
 }
 
+func (b *nasBackend) Accounts(ctx context.Context) (any, error) {
+	var out any
+	err := b.do(ctx, func(c *dsm.Client) (err error) { out, err = readAccounts(ctx, c.Base, c); return })
+	return out, err
+}
+
 func (*nasBackend) APIList(ctx context.Context, filter string) (any, error) {
 	return listAPIs(ctx, "", filter)
 }
@@ -204,7 +211,7 @@ func mcpInstructions(allowAPI bool) string {
 		other = "For anything else, find an API with syno_api_list and call it with syno_api. DSM does not list methods, so try list, get or info, and another when DSM answers that the method does not exist (code 103). Ask only for what the question needs: the answers can hold secrets."
 	}
 	return `These tools read a Synology NAS and never change it.
-Start with syno_doctor for whether the NAS is healthy, syno_status for space, disks and load, syno_shares for which shared folders use the space, syno_containers and syno_packages for those. ` + other + `
+Start with syno_doctor for whether the NAS is healthy, syno_status for space, disks and load, syno_shares for which shared folders use the space, syno_containers and syno_packages for those, syno_accounts for the users, administrators and scheduled tasks. ` + other + `
 Each call uses the current profile unless the server was started with one, and the user can switch it between calls: the host in each answer tells which NAS answered.
 When a tool answers that syno login is needed or that a certificate is not trusted, do not work around it: ask the user to run the command it names in a terminal, since it asks for a password and confirmations.`
 }
@@ -260,8 +267,18 @@ func newMCPServer(b backend, allowAPI bool) *mcp.Server {
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
+		Name: "syno_accounts",
+		Description: "List who can use the Synology NAS and what runs on it: the local users with their email, whether each is disabled, an administrator and using 2FA (codes from an authenticator app), the members of the administrators group, who DSM requires to use 2FA, and the tasks of Task Scheduler with the user each runs as, its schedule or triggering event, and its mail notification. " +
+			"root_script marks a user-defined script that runs as root; the script itself is not returned, since it can hold secrets, so tell the user to open the task in DSM to read it. Users of a directory such as LDAP are not listed. A part DSM does not answer has an error in place of its items.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
+		out, err := b.Accounts(ctx)
+		return nil, out, err
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        "syno_api_list",
-		Description: "List the DSM Web APIs the Synology NAS provides, with their path, versions and request format. Use this to find an API for a question the other tools do not answer, such as users, backups or logs, and call it with syno_api when the server offers it.",
+		Description: "List the DSM Web APIs the Synology NAS provides, with their path, versions and request format. Use this to find an API for a question the other tools do not answer, such as backups or logs, and call it with syno_api when the server offers it.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in apiListInput) (*mcp.CallToolResult, any, error) {
 		out, err := b.APIList(ctx, in.Filter)
