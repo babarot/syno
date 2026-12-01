@@ -41,8 +41,9 @@ the user each runs as and when it runs next.
 A task that runs a user-defined script as root is marked. The script itself
 is not shown, since it can hold secrets; open the task in DSM to read it.
 
-A part that DSM does not answer is reported as an error in place of the
-part, and the rest is still shown.`,
+A part that DSM does not answer shows the error in its place, and the
+rest is still shown. In JSON its list is null, which is not the same as
+empty.`,
 		Example: `  syno account list
   syno account list --json`,
 		Args: cobra.NoArgs,
@@ -67,7 +68,8 @@ part, and the rest is still shown.`,
 
 // accountList is the JSON of syno account list --json and the
 // syno_accounts MCP tool. Each part has its own error, so that one API DSM
-// does not answer leaves the others.
+// does not answer leaves the others. The list of a part that could not be
+// read is null, not empty, so that it does not read as "there are none".
 type accountList struct {
 	Host           string           `json:"host"`
 	Users          userSection      `json:"users"`
@@ -182,10 +184,10 @@ func readAccounts(ctx context.Context, host string, src accountSource) (*account
 	l := &accountList{Host: host}
 
 	isAdmin := map[string]bool{}
-	l.Administrators.Members = []string{}
 	if errAdmins != nil {
 		l.Administrators.Error = errAdmins.Error()
 	} else {
+		l.Administrators.Members = []string{}
 		for _, m := range admins {
 			l.Administrators.Members = append(l.Administrators.Members, m.Name)
 			isAdmin[m.Name] = true
@@ -193,10 +195,10 @@ func readAccounts(ctx context.Context, host string, src accountSource) (*account
 		slices.Sort(l.Administrators.Members)
 	}
 
-	l.Users.Items = []userRow{}
 	if errUsers != nil {
 		l.Users.Error = errUsers.Error()
 	} else {
+		l.Users.Items = []userRow{}
 		for _, u := range users {
 			r := userRow{Name: u.Name, Email: u.Email, Description: u.Description, Disabled: u.Disabled(), TwoFactor: u.TwoFactor}
 			if errAdmins == nil {
@@ -214,12 +216,10 @@ func readAccounts(ctx context.Context, host string, src accountSource) (*account
 		l.TwoFactor.Enforce = enforce
 	}
 
-	l.Tasks.Items = tasks
-	if l.Tasks.Items == nil {
-		l.Tasks.Items = []taskRow{}
-	}
 	if errTasks != nil {
 		l.Tasks.Error = errTasks.Error()
+	} else {
+		l.Tasks.Items = tasks
 	}
 	return l, nil
 }

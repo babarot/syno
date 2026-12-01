@@ -117,7 +117,7 @@ func TestReadAccountsPartial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.Administrators.Error == "" || len(l.Administrators.Members) != 0 {
+	if l.Administrators.Error == "" || l.Administrators.Members != nil {
 		t.Errorf("administrators = %+v", l.Administrators)
 	}
 	for _, u := range l.Users.Items {
