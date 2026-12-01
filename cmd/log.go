@@ -30,6 +30,11 @@ const logNote = "Log lines hold text typed at sign-in, which anyone who can reac
 // unknownUser replaces a user name that is not a local user.
 const unknownUser = "unknown-user"
 
+// unparsedLine replaces a connection log line that matches no template,
+// where MaskUnparsed is set. Replacing only the values in brackets is not
+// enough: a user name can close a bracket and put text outside it.
+const unparsedLine = "(unparsed line)"
+
 // logReadTimeout bounds reading every line of the period.
 const logReadTimeout = 2 * time.Minute
 
@@ -125,9 +130,9 @@ type logOptions struct {
 	// MaskUnknownUsers shows user names that are not local users as
 	// unknown-user.
 	MaskUnknownUsers bool
-	// MaskUnparsed hides the values in brackets of connection log lines
-	// that match no known template, since only those can carry typed text
-	// that was not recognized as a user name.
+	// MaskUnparsed replaces connection log lines that match no known
+	// template with a fixed text, in the lines and the patterns, since
+	// such a line can carry typed text anywhere in it.
 	MaskUnparsed bool
 	// UserAgentLimit cuts user agents to this many characters when above 0.
 	UserAgentLimit int
@@ -318,7 +323,13 @@ func readLog(ctx context.Context, host string, src logSource, opts logOptions, n
 	if from.IsZero() {
 		from = now.AddDate(0, 0, -7)
 	}
-	q := dsm.LogQuery{Type: opts.Type, From: from, To: opts.To, Keyword: opts.Keyword}
+	// Without an end, lines written while the pages are read would shift
+	// the offsets and be counted twice.
+	to := opts.To
+	if to.IsZero() {
+		to = now
+	}
+	q := dsm.LogQuery{Type: opts.Type, From: from, To: to, Keyword: opts.Keyword}
 
 	r := &logReport{Host: host, Type: opts.Type, Since: from.Format(time.RFC3339), Keyword: opts.Keyword, Note: logNote}
 	if !opts.To.IsZero() {
@@ -345,6 +356,7 @@ func readLog(ctx context.Context, host string, src logSource, opts logOptions, n
 		return nil, err
 	}
 	r.Total, r.Read = total, len(entries)
+	r.Truncated = r.Read < r.Total
 	if err != nil {
 		r.Truncated = true
 		r.Error = err.Error()
@@ -418,13 +430,15 @@ func summarizeLog(entries []dsm.LogEntry, opts logOptions, m masker, nas []netip
 
 	for _, e := range entries {
 		l := logLine{Time: e.Time, Level: e.Level, User: m.user(e.Who), Message: e.Message}
+		pattern := connlog.Pattern(e.Message)
 		if connection {
 			ev := connlog.Parse(e.Message)
 			l.Kind = string(ev.Kind)
 			switch {
 			case ev.Kind == connlog.Other:
 				if opts.MaskUnparsed {
-					l.Message = connlog.Pattern(e.Message)
+					l.Message = unparsedLine
+					pattern = unparsedLine
 				}
 			case ev.User != "":
 				if masked := m.user(ev.User); masked != ev.User {
@@ -435,6 +449,11 @@ func summarizeLog(entries []dsm.LogEntry, opts logOptions, m masker, nas []netip
 				}
 			}
 			if ev.Source != "" {
+				// A source can be "host(address)". The host name is kept,
+				// even in syno_logs, since it tells devices apart. DSM is
+				// understood to resolve names only for clients on the LAN,
+				// so only those can choose one; this has not been checked
+				// against a client outside.
 				l.Source = ev.Source
 				l.Class = string(connlog.Classify(ev.Source, nas))
 			} else {
@@ -453,7 +472,7 @@ func summarizeLog(entries []dsm.LogEntry, opts logOptions, m masker, nas []netip
 			l.Message = strings.ReplaceAll(e.Message, "["+e.Who+"]", "["+l.User+"]")
 		}
 		s.ByUser[l.User]++
-		patterns[connlog.Pattern(e.Message)]++
+		patterns[pattern]++
 
 		if len(lines) < opts.Limit && (len(opts.Kinds) == 0 || slices.Contains(opts.Kinds, l.Kind)) {
 			lines = append(lines, l)

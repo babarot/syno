@@ -343,7 +343,7 @@ TIME                  USER     KIND             CLASS   MESSAGE
 
 `--kind` shows only lines of some kinds, such as `--kind sign-in,sign-in-failed`. `--type system` reads the system log, which records tasks and users created, updates and restarts, and `--type login` lists the sign-ins Security Advisor found unusual. `--since` and `--until` take a date, a time, or a duration back from now such as `24h` or `7d`; the period defaults to the last 7 days. DSM keeps only so many lines, so the output says where the log starts.
 
-The lines hold text anyone can type at a sign-in page. A user name that is not a local user is shown as `unknown-user` unless `--show-unknown-users` is given, and `syno_logs` always does so, also replacing the values of connection log lines that match no known template with `[X]` and cutting user agents to 200 characters. A class of `lan` does not prove a connection came from inside: VPN clients, tunnels and reverse proxies make outside clients look local.
+The lines hold text anyone can type at a sign-in page. A user name that is not a local user is shown as `unknown-user` unless `--show-unknown-users` is given, and `syno_logs` always does so, also replacing connection log lines that match no known template with `(unparsed line)` and cutting user agents to 200 characters. A class of `lan` does not prove a connection came from inside: VPN clients, tunnels and reverse proxies make outside clients look local.
 
 ```bash
 syno log --json
