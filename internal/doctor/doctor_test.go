@@ -459,9 +459,11 @@ func TestUPS(t *testing.T) {
 	}{
 		{"not used", &dsm.UPS{Enabled: false, Status: "usb_ups_status_unknown"}, OK},
 		{"usb not connected", &dsm.UPS{Enabled: true, Mode: "SLAVE", Status: "usb_ups_status_unknown"}, Warn},
-		{"on battery", &dsm.UPS{Enabled: true, Mode: "SLAVE", USBConnected: true, Status: "usb_ups_status_onbattery", Charge: 80}, Warn},
-		{"online", &dsm.UPS{Enabled: true, Mode: "SLAVE", USBConnected: true, Status: "usb_ups_status_online", Charge: 100}, OK},
-		{"low charge", &dsm.UPS{Enabled: true, Mode: "SLAVE", USBConnected: true, Status: "usb_ups_status_online", Charge: 30}, Warn},
+		{"on battery", &dsm.UPS{Enabled: true, Mode: "SLAVE", USBConnected: true, Status: "usb_ups_status_onbattery", Charge: new(80)}, Warn},
+		{"online", &dsm.UPS{Enabled: true, Mode: "SLAVE", USBConnected: true, Status: "usb_ups_status_online", Charge: new(100)}, OK},
+		{"low charge", &dsm.UPS{Enabled: true, Mode: "SLAVE", USBConnected: true, Status: "usb_ups_status_online", Charge: new(30)}, Warn},
+		{"empty", &dsm.UPS{Enabled: true, Mode: "SLAVE", USBConnected: true, Status: "usb_ups_status_online", Charge: new(0)}, Warn},
+		{"charge not reported", &dsm.UPS{Enabled: true, Mode: "SLAVE", USBConnected: true, Status: "usb_ups_status_online"}, Unknown},
 		{"unknown status", &dsm.UPS{Enabled: true, Mode: "SLAVE", USBConnected: true, Status: "usb_ups_status_strange"}, Unknown},
 	}
 	for _, tt := range tests {

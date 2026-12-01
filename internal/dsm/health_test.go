@@ -71,7 +71,7 @@ func TestUPSLeavesOutSNMP(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(u)
-	if !u.Enabled || u.Charge != 100 || !u.USBConnected || strings.Contains(string(b), "SECRET") {
+	if !u.Enabled || u.Charge == nil || *u.Charge != 100 || !u.USBConnected || strings.Contains(string(b), "SECRET") {
 		t.Errorf("got %s", b)
 	}
 }

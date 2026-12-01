@@ -176,10 +176,11 @@ type UPS struct {
 	Mode string `json:"mode"`
 	// Status is like "usb_ups_status_unknown" when none is connected. The
 	// values while on battery have not been seen.
-	Status       string `json:"status"`
-	Charge       int    `json:"charge"`
-	Runtime      int    `json:"runtime"`
-	USBConnected bool   `json:"usb_ups_connect"`
+	Status string `json:"status"`
+	// Charge is the battery in percent, nil when DSM does not say.
+	Charge       *int `json:"charge"`
+	Runtime      int  `json:"runtime"`
+	USBConnected bool `json:"usb_ups_connect"`
 }
 
 // UPS returns the UPS state.

@@ -190,15 +190,25 @@ func checkUPS(ctx context.Context, env *Env) (Result, error) {
 	case u.Mode == "SLAVE" && !u.USBConnected && strings.HasPrefix(status, "usb_"):
 		f.add(Warn, "UPS support is on but no USB UPS is connected")
 	case containsAny(status, upsOnBattery):
-		f.add(Warn, "the NAS runs on the UPS battery (%d%% charge, %d s left; status %q, unverified)", u.Charge, u.Runtime, u.Status)
+		f.add(Warn, "the NAS runs on the UPS battery (%s charge, %d s left; status %q, unverified)", charge(u.Charge), u.Runtime, u.Status)
 	case containsAny(status, upsOnline):
-		if u.Charge > 0 && u.Charge < 50 {
-			f.add(Warn, "the UPS battery is at %d%% (status %q, unverified)", u.Charge, u.Status)
+		switch {
+		case u.Charge == nil:
+			f.add(Unknown, "the UPS does not report its charge (status %q)", u.Status)
+		case *u.Charge < 50:
+			f.add(Warn, "the UPS battery is at %d%% (status %q, unverified)", *u.Charge, u.Status)
 		}
 	default:
 		f.add(Unknown, "UPS status %q is not one syno knows (unverified)", u.Status)
 	}
-	return f.result(fmt.Sprintf("on line power, battery %d%% (status %q, unverified)", u.Charge, u.Status)), nil
+	return f.result(fmt.Sprintf("on line power, battery %s (status %q, unverified)", charge(u.Charge), u.Status)), nil
+}
+
+func charge(c *int) string {
+	if c == nil {
+		return "?"
+	}
+	return fmt.Sprintf("%d%%", *c)
 }
 
 func containsAny(s string, parts []string) bool {
