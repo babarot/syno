@@ -154,7 +154,7 @@ Runs health checks and reports each as ok, warn, fail, unknown or skip. `syno do
 | `dsm-update` | A newer DSM (the NAS asks Synology's update server) |
 | `package-update` | Security updates of the installed packages in Package Center. Other updates are only counted |
 | `security-advisor` | The checks of the last Security Advisor scan that did not pass, the age of the scan, and whether its checklist enables at least half the checks of DSM's home checklist, since "no findings" means little when almost nothing is checked |
-| `notifications` | Whether DSM has somewhere to send notifications: mail on, push on with a paired device, a webhook, or SMS on with a number. Unknown when a channel cannot be read and none is ready |
+| `notifications` | Whether DSM has somewhere to send notifications: mail on with a recipient in a notification profile, push on with a paired device, a webhook, or SMS on with a number. Unknown when a channel cannot be read and none is ready |
 | `ups` | A UPS DSM watches that is not connected, runs on battery or is low. Ok when no UPS is used; a status syno does not know is unknown |
 | `certificates` | Broken, expired and expiring certificates |
 | `containers` | Running containers that are unhealthy or keep restarting. Stopped ones are only counted. Skipped without Container Manager |

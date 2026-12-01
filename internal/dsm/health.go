@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strings"
 )
 
 // SecurityRule is the result of one check of Security Advisor, from
@@ -76,18 +77,40 @@ func (c *Client) SecurityChecklistRules(ctx context.Context, group string) ([]Se
 	return listOf[SecurityChecklistRule]("SYNO.Core.SecurityScan.Conf", "group_enum", raw, "items")
 }
 
-// MailNotification reports whether mail notification is on.
-func (c *Client) MailNotification(ctx context.Context) (bool, error) {
-	var out struct {
+// MailNotification reports whether mail notification is on, and how many
+// notification profiles send mail to an address. The addresses themselves
+// are counted, not kept.
+func (c *Client) MailNotification(ctx context.Context) (on bool, recipients int, err error) {
+	var conf struct {
 		Enabled *bool `json:"enable_mail"`
 	}
-	if err := c.Call(ctx, "SYNO.Core.Notification.Mail.Conf", 2, "get", nil, &out); err != nil {
-		return false, err
+	if err := c.Call(ctx, "SYNO.Core.Notification.Mail.Conf", 2, "get", nil, &conf); err != nil {
+		return false, 0, err
 	}
-	if out.Enabled == nil {
-		return false, fmt.Errorf("SYNO.Core.Notification.Mail.Conf.get: the answer has no %q", "enable_mail")
+	if conf.Enabled == nil {
+		return false, 0, fmt.Errorf("SYNO.Core.Notification.Mail.Conf.get: the answer has no %q", "enable_mail")
 	}
-	return *out.Enabled, nil
+	var profiles struct {
+		Profiles *[]struct {
+			// TargetType is like "sa_mail" or "pushservice".
+			TargetType string `json:"target_type"`
+			Target     struct {
+				Mail string `json:"mail"`
+			} `json:"target_config"`
+		} `json:"profiles"`
+	}
+	if err := c.Call(ctx, "SYNO.Core.Notification.Advance.FilterSettings.Profile", 1, "list", nil, &profiles); err != nil {
+		return false, 0, err
+	}
+	if profiles.Profiles == nil {
+		return false, 0, fmt.Errorf("SYNO.Core.Notification.Advance.FilterSettings.Profile.list: the answer has no %q", "profiles")
+	}
+	for _, p := range *profiles.Profiles {
+		if strings.Contains(p.TargetType, "mail") && strings.TrimSpace(p.Target.Mail) != "" {
+			recipients++
+		}
+	}
+	return *conf.Enabled, recipients, nil
 }
 
 // PushNotification reports whether push notification is on and how many

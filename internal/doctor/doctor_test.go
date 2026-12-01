@@ -30,6 +30,7 @@ type fakeSource struct {
 	checklist string
 	groups    map[string]int // enabled checks per checklist
 	mail      bool
+	mailTo    int
 	push      bool
 	devices   int
 	hooks     int
@@ -93,8 +94,8 @@ func (f *fakeSource) SecurityChecklistRules(_ context.Context, group string) ([]
 	}
 	return rules, f.err
 }
-func (f *fakeSource) MailNotification(context.Context) (bool, error) {
-	return f.mail, cmpErr(f.notifyErr, f.err)
+func (f *fakeSource) MailNotification(context.Context) (bool, int, error) {
+	return f.mail, f.mailTo, cmpErr(f.notifyErr, f.err)
 }
 func (f *fakeSource) PushNotification(context.Context) (bool, int, error) {
 	if f.notifyErr == nil && !f.mail && !f.push && f.hooks == 0 && f.devices == 0 {
@@ -392,14 +393,30 @@ func TestSecurityAdvisor(t *testing.T) {
 		t.Errorf("failed rule: got %s %q", r.Level, r.Summary)
 	}
 
-	// Categories still count when no rule is named.
+	// Categories always count: a lightly named check does not hide a
+	// heavier count.
 	scan = healthyScan()
 	item = scan.Items["network"]
 	item.FailSeverity = "risk"
 	item.Fail = map[string]int{"risk": 1}
 	scan.Items["network"] = item
-	if r := runSource(&fakeSource{scan: scan, rulesErr: errors.New("code 1300")})["security-advisor"]; r.Level != Fail || r.Summary != "network: 1 risk" {
+	light := []dsm.SecurityRule{{ID: "ruleDB.Network.ssh_port", Severity: "warning", Status: "fail"}}
+	if r := runSource(&fakeSource{scan: scan, rules: light})["security-advisor"]; r.Level != Fail || !strings.Contains(strings.Join(r.Details, "\n"), "network: 1 risk") {
+		t.Errorf("light rule and risk count: got %s %q %v", r.Level, r.Summary, r.Details)
+	}
+
+	// Unreadable results are unknown, unless a failure is known.
+	if r := runSource(&fakeSource{rulesErr: errors.New("code 1300")})["security-advisor"]; r.Level != Unknown {
 		t.Errorf("rules unreadable: got %s %q", r.Level, r.Summary)
+	}
+	if r := runSource(&fakeSource{scan: scan, rulesErr: errors.New("code 1300")})["security-advisor"]; r.Level != Fail {
+		t.Errorf("rules unreadable with a risk count: got %s %q", r.Level, r.Summary)
+	}
+
+	// A status syno does not know is unknown.
+	odd := []dsm.SecurityRule{{ID: "ruleDB.X", Severity: "risk", Status: "nonChecked"}}
+	if r := runSource(&fakeSource{rules: odd})["security-advisor"]; r.Level != Unknown {
+		t.Errorf("unknown status: got %s %q", r.Level, r.Summary)
 	}
 
 	// A custom checklist that checks little is a warning.
@@ -420,7 +437,8 @@ func TestNotifications(t *testing.T) {
 		level Level
 	}{
 		{"push", &fakeSource{}, OK},
-		{"mail", &fakeSource{mail: true}, OK},
+		{"mail", &fakeSource{mail: true, mailTo: 1}, OK},
+		{"mail without recipients", &fakeSource{mail: true}, Warn},
 		{"push on without devices", &fakeSource{push: true, devices: 0, hooks: 0}, Warn},
 		{"devices with push off", &fakeSource{push: false, devices: 2}, Warn},
 		{"webhook", &fakeSource{hooks: 1}, OK},

@@ -126,7 +126,7 @@ type Source interface {
 	SecurityRules(ctx context.Context) ([]dsm.SecurityRule, error)
 	SecurityChecklist(ctx context.Context) (string, error)
 	SecurityChecklistRules(ctx context.Context, group string) ([]dsm.SecurityChecklistRule, error)
-	MailNotification(ctx context.Context) (bool, error)
+	MailNotification(ctx context.Context) (bool, int, error)
 	PushNotification(ctx context.Context) (bool, int, error)
 	WebhookNotification(ctx context.Context) (int, error)
 	SMSNotification(ctx context.Context) (bool, int, error)

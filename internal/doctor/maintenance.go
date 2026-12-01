@@ -57,27 +57,30 @@ func checkSecurityAdvisor(ctx context.Context, env *Env) (Result, error) {
 	// The result of each check names what failed. When it cannot be read,
 	// or names nothing, the counts per category still count, so that the
 	// two disagreeing never hides a finding.
-	named := 0
+	var unread []string
 	rules, rulesErr := env.Source.SecurityRules(ctx)
-	if rulesErr == nil {
-		sort.Slice(rules, func(i, j int) bool { return rules[i].ID < rules[j].ID })
-		for _, r := range rules {
-			if r.Status == "pass" {
-				continue
-			}
+	if rulesErr != nil {
+		unread = append(unread, fmt.Sprintf("the result of each check could not be read: %v", rulesErr))
+	}
+	sort.Slice(rules, func(i, j int) bool { return rules[i].ID < rules[j].ID })
+	for _, r := range rules {
+		switch {
+		case r.Status == "pass":
+		case containsAny(strings.ToLower(r.Status), securityFailed):
 			level, ok := securityLevels[r.Severity]
 			if !ok {
 				level = Warn
 			}
 			f.add(level, "%s: %s (%s)", r.ID, r.Status, r.Severity)
-			named++
+		default:
+			unread = append(unread, fmt.Sprintf("%s: status %q is not one syno knows", r.ID, r.Status))
 		}
 	}
+	// The counts per category always count too, so that a check named with
+	// a light severity, or the two disagreeing, never hides a finding.
 	categories := make([]string, 0, len(scan.Items))
-	if named == 0 {
-		for name := range scan.Items {
-			categories = append(categories, name)
-		}
+	for name := range scan.Items {
+		categories = append(categories, name)
 	}
 	sort.Strings(categories)
 	for _, name := range categories {
@@ -96,8 +99,8 @@ func checkSecurityAdvisor(ctx context.Context, env *Env) (Result, error) {
 		}
 	}
 
-	scope, unread := securityScope(ctx, env, &f)
-	for _, u := range unread {
+	scope, scopeUnread := securityScope(ctx, env, &f)
+	for _, u := range append(unread, scopeUnread...) {
 		// A failed check outranks not knowing the checklist, so that an
 		// unknown does not hide a failure.
 		if f.level == Fail {
@@ -118,6 +121,11 @@ func checkSecurityAdvisor(ctx context.Context, env *Env) (Result, error) {
 	}
 	return f.result(fmt.Sprintf("no findings in %s, last scan %s ago", scope, days(age))), nil
 }
+
+// securityFailed are the words of a check's status that mean it found
+// something. Only "pass" has been seen; a status with none of these words
+// is reported as unknown rather than guessed at.
+var securityFailed = []string{"fail", "risk", "warn", "danger", "outofdate"}
 
 // securityScope tells how much the checklist Security Advisor scans with
 // covers, and warns when it enables fewer than half the checks of DSM's
@@ -182,15 +190,15 @@ func checkUPS(ctx context.Context, env *Env) (Result, error) {
 	case u.Mode == "SLAVE" && !u.USBConnected && strings.HasPrefix(status, "usb_"):
 		f.add(Warn, "UPS support is on but no USB UPS is connected")
 	case containsAny(status, upsOnBattery):
-		f.add(Warn, "the NAS runs on the UPS battery (%d%% charge, %d s left)", u.Charge, u.Runtime)
+		f.add(Warn, "the NAS runs on the UPS battery (%d%% charge, %d s left; status %q, unverified)", u.Charge, u.Runtime, u.Status)
 	case containsAny(status, upsOnline):
 		if u.Charge > 0 && u.Charge < 50 {
-			f.add(Warn, "the UPS battery is at %d%%", u.Charge)
+			f.add(Warn, "the UPS battery is at %d%% (status %q, unverified)", u.Charge, u.Status)
 		}
 	default:
 		f.add(Unknown, "UPS status %q is not one syno knows (unverified)", u.Status)
 	}
-	return f.result(fmt.Sprintf("on line power, battery %d%%", u.Charge)), nil
+	return f.result(fmt.Sprintf("on line power, battery %d%% (status %q, unverified)", u.Charge, u.Status)), nil
 }
 
 func containsAny(s string, parts []string) bool {
@@ -212,8 +220,8 @@ type channel struct {
 
 func checkNotifications(ctx context.Context, env *Env) (Result, error) {
 	var chs []channel
-	mail, err := env.Source.MailNotification(ctx)
-	chs = append(chs, channel{"mail", mail, err})
+	mail, recipients, err := env.Source.MailNotification(ctx)
+	chs = append(chs, channel{"mail", mail && recipients > 0, err})
 	push, devices, err := env.Source.PushNotification(ctx)
 	chs = append(chs, channel{"push", push && devices > 0, err})
 	hooks, err := env.Source.WebhookNotification(ctx)

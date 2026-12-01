@@ -3,6 +3,8 @@ package dsm
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -78,5 +80,26 @@ func TestPushNotificationRequiresList(t *testing.T) {
 	srv := serveData(t, `{"mobile_enable":true}`, nil)
 	if _, _, err := NewInsecure(srv.URL).PushNotification(context.Background()); err == nil {
 		t.Error("no error without the device list, which would read as no devices")
+	}
+}
+
+func TestMailNotificationCountsRecipients(t *testing.T) {
+	answers := map[string]string{
+		"SYNO.Core.Notification.Mail.Conf": `{"enable_mail":true,"sender_mail":"nas@example.com","smtp_auth":{"enable":true,"user":"SECRET"}}`,
+		"SYNO.Core.Notification.Advance.FilterSettings.Profile": `{"profiles":[
+			{"profile_id":1,"target_type":"sa_mail","target_config":{"mail":"ops@example.com"}},
+			{"profile_id":2,"target_type":"sa_mail","target_config":{"mail":""}},
+			{"profile_id":3,"target_type":"pushservice","target_config":{"device_name":"phone"}}]}`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte(`{"success":true,"data":` + answers[r.PostForm.Get("api")] + `}`))
+	}))
+	defer srv.Close()
+	on, n, err := NewInsecure(srv.URL).MailNotification(context.Background())
+	if err != nil || !on || n != 1 {
+		t.Errorf("got %v %d %v, want on with 1 recipient", on, n, err)
 	}
 }
