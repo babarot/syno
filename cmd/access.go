@@ -832,7 +832,7 @@ func printServices(line, sub func(label, format string, args ...any), s services
 	case s.FTP == nil:
 		sub("FTP", "?")
 	case s.FTP.Enabled || s.FTP.FTPS:
-		sub("FTP", "FTP %s, FTPS %s", onOff(&s.FTP.Enabled), onOff(&s.FTP.FTPS))
+		sub("FTP", "FTP %s, FTPS %s, passive ports %s", onOff(&s.FTP.Enabled), onOff(&s.FTP.FTPS), orDash(s.FTP.PassivePorts))
 	default:
 		sub("FTP", "off")
 	}

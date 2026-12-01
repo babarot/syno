@@ -105,6 +105,24 @@ func TestServices(t *testing.T) {
 	}
 }
 
+// A setting that decides whether a service is shown on must be in the
+// answer: one that is missing would read as off.
+func TestFileServicesRequireEachSwitch(t *testing.T) {
+	for _, tt := range []struct {
+		name, data string
+		call       func(*Client) error
+	}{
+		{"FTPS", `{"enable_ftp":false}`, func(c *Client) error { _, err := c.FTP(context.Background()); return err }},
+		{"NFS v4", `{"enable_nfs":true}`, func(c *Client) error { _, err := c.NFS(context.Background()); return err }},
+		{"SMB protocols", `{"enable_samba":true}`, func(c *Client) error { _, err := c.SMB(context.Background()); return err }},
+	} {
+		srv := serveData(t, tt.data, nil)
+		if err := tt.call(NewInsecure(srv.URL)); err == nil {
+			t.Errorf("%s: no error", tt.name)
+		}
+	}
+}
+
 func TestFileServicesRequireEnabled(t *testing.T) {
 	srv := serveData(t, `{"workgroup":"WORKGROUP"}`, nil)
 	c := NewInsecure(srv.URL)

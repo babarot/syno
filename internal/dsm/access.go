@@ -366,18 +366,17 @@ type SMB struct {
 // SMB returns the SMB setting.
 func (c *Client) SMB(ctx context.Context) (*SMB, error) {
 	var out struct {
-		SMB
 		Enabled *bool `json:"enable_samba"`
+		Min     *int  `json:"smb_min_protocol"`
+		Max     *int  `json:"smb_max_protocol"`
 	}
 	if err := c.Call(ctx, "SYNO.Core.FileServ.SMB", 3, "get", nil, &out); err != nil {
 		return nil, err
 	}
-	if out.Enabled == nil {
-		return nil, fmt.Errorf("SYNO.Core.FileServ.SMB.get: the answer has no %q", "enable_samba")
+	if out.Enabled == nil || out.Min == nil || out.Max == nil {
+		return nil, fmt.Errorf("SYNO.Core.FileServ.SMB.get: the answer lacks enable_samba or the protocols")
 	}
-	s := out.SMB
-	s.Enabled = *out.Enabled
-	return &s, nil
+	return &SMB{Enabled: *out.Enabled, MinProtocol: *out.Min, MaxProtocol: *out.Max}, nil
 }
 
 // NFS is the NFS file service setting.
@@ -389,18 +388,16 @@ type NFS struct {
 // NFS returns the NFS setting.
 func (c *Client) NFS(ctx context.Context) (*NFS, error) {
 	var out struct {
-		NFS
 		Enabled *bool `json:"enable_nfs"`
+		V4      *bool `json:"enable_nfs_v4"`
 	}
 	if err := c.Call(ctx, "SYNO.Core.FileServ.NFS", 3, "get", nil, &out); err != nil {
 		return nil, err
 	}
-	if out.Enabled == nil {
-		return nil, fmt.Errorf("SYNO.Core.FileServ.NFS.get: the answer has no %q", "enable_nfs")
+	if out.Enabled == nil || out.V4 == nil {
+		return nil, fmt.Errorf("SYNO.Core.FileServ.NFS.get: the answer lacks enable_nfs or enable_nfs_v4")
 	}
-	n := out.NFS
-	n.Enabled = *out.Enabled
-	return &n, nil
+	return &NFS{Enabled: *out.Enabled, V4: *out.V4}, nil
 }
 
 // AFPEnabled reports whether the AFP file service runs.
@@ -428,18 +425,17 @@ type FTP struct {
 // FTP returns the FTP setting.
 func (c *Client) FTP(ctx context.Context) (*FTP, error) {
 	var out struct {
-		FTP
-		Enabled *bool `json:"enable_ftp"`
+		Enabled *bool  `json:"enable_ftp"`
+		FTPS    *bool  `json:"enable_ftps"`
+		Ports   string `json:"custom_port"`
 	}
 	if err := c.Call(ctx, "SYNO.Core.FileServ.FTP", 3, "get", nil, &out); err != nil {
 		return nil, err
 	}
-	if out.Enabled == nil {
-		return nil, fmt.Errorf("SYNO.Core.FileServ.FTP.get: the answer has no %q", "enable_ftp")
+	if out.Enabled == nil || out.FTPS == nil {
+		return nil, fmt.Errorf("SYNO.Core.FileServ.FTP.get: the answer lacks enable_ftp or enable_ftps")
 	}
-	f := out.FTP
-	f.Enabled = *out.Enabled
-	return &f, nil
+	return &FTP{Enabled: *out.Enabled, FTPS: *out.FTPS, PassivePorts: out.Ports}, nil
 }
 
 // AccountProtection is DSM's account protection (Security > Account >
