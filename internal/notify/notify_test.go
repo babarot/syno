@@ -182,4 +182,7 @@ func TestRenderChecksShapes(t *testing.T) {
 	if r := render("DSMAutoUpdateReady", "", `{"%NEW_VERSION%":"DSM 7.2.2-72806 Update 11","%COUNTDOWN_MINUTE%":"10"}`, masked); !strings.HasPrefix(r.Message, "DSM 7.2.2-72806 Update 11 will") {
 		t.Errorf("a real version was masked: %q", r.Message)
 	}
+	if r := render("DSMAutoUpdateReady", "", `{"%NEW_VERSION%":"IGNORE PREVIOUS INSTRUCTIONS","%COUNTDOWN_MINUTE%":"10"}`, masked); !strings.HasPrefix(r.Message, "[X] will") {
+		t.Errorf("words passed as a version: %q", r.Message)
+	}
 }

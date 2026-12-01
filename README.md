@@ -376,7 +376,7 @@ TIME                  LEVEL   CATEGORY            MESSAGE
 
 DSM keeps only its latest notifications (30 on DSM 7.2.2), so the output says how many there are and when the oldest is from. `--level warn` shows warnings and errors, and `--since` and `--until` take the same forms as in `syno log`.
 
-A notification can carry text that someone other than DSM or the NAS's administrators chose, such as a script's message. A value is shown only when its placeholder is of a kind DSM fills itself (dates, sizes, IDs, versions, addresses, names the administrators give) and the value has that kind's shape; others are shown as `[X]`, a user name that is not a local user as `unknown-user`, and a notification without a known template as `(unrendered notification)`, in the command as in `syno_notifications`. `--raw` shows everything as DSM wrote it; run it yourself rather than through an agent.
+A notification can carry text that someone other than DSM or the NAS's administrators chose, such as a script's message. A value is shown only when its placeholder is of a kind DSM fills itself (dates, sizes, IDs, versions, addresses, names the administrators give) and the value has that kind's shape; others are shown as `[X]`, a user name that is not a local user as `unknown-user`, and a notification without a known template as `(unrendered notification)`, in the command as in `syno_notifications`. This keeps out text typed by outsiders and the messages of programs that notify under their own keys; a program on the NAS that deliberately uses one of DSM's keys can still put a short line where a name goes. `--raw` shows everything as DSM wrote it; run it yourself rather than through an agent.
 
 ```bash
 syno notification --json

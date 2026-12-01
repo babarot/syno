@@ -10,8 +10,14 @@
 // names an administrator gives (volumes, pools, packages, containers) are
 // shown, only for the tables checked against a real NAS, and only when the
 // value has the shape of its kind. Any other value becomes [X], since a
-// script or a third-party package can put any text in a notification, even
-// under one of DSM's keys.
+// script or a third-party package can put any text in a notification.
+//
+// This keeps out text typed by outsiders, such as a name at a sign-in page,
+// and the text of programs that notify under their own keys. A program on
+// the NAS that deliberately notifies under one of DSM's keys can still put a
+// short line where an administrator's name goes, since names have no fixed
+// shape; such a program could also rewrite the logs, which syno cannot
+// guard against either.
 package notify
 
 import (
@@ -273,9 +279,15 @@ var shapes = map[string]func(string) bool{
 	"ORI_HOSTNAME": hostname.MatchString, "OSNAME": hostname.MatchString,
 	"IP": isAddr, "IP_ADDR": isAddr, "CLIENT_IP": isAddr, "EXTERNAL_IP": isAddr,
 	"HTTP_URL": urlShape.MatchString, "HTTPS_URL": urlShape.MatchString,
-	"NEW_VERSION": version.MatchString, "REQUIRED_VER": version.MatchString, "PKG_VER": version.MatchString,
-	"PKG_VERSION": version.MatchString, "TARGET_DSM_VERSION": version.MatchString,
+	"NEW_VERSION": isVersion, "REQUIRED_VER": isVersion, "PKG_VER": isVersion,
+	"PKG_VERSION": isVersion, "TARGET_DSM_VERSION": isVersion,
 }
+
+var digit = regexp.MustCompile(`\d`)
+
+// isVersion accepts "7.2.2-72806" or "DSM 7.2.2-72806 Update 11", which
+// always hold a digit, and not words alone.
+func isVersion(s string) bool { return version.MatchString(s) && digit.MatchString(s) }
 
 func init() {
 	for _, n := range []string{
