@@ -9,7 +9,7 @@ import (
 func NewRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "syno",
-		Short:         "Find and inspect Synology NAS on the local network",
+		Short:         "Understand your Synology NAS with a CLI for people and an MCP server for AI agents",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       version.String(),

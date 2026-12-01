@@ -1,6 +1,6 @@
 {
   "name": "syno",
-  "description": "syno, a CLI that checks on a Synology NAS, as a Claude Code plugin",
+  "description": "syno, a CLI and MCP server for understanding a Synology NAS, as a Claude Code plugin",
   "owner": {
     "name": "babarot"
   },

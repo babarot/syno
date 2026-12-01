@@ -2,9 +2,9 @@
 
 [![Test](https://github.com/babarot/syno/actions/workflows/test.yaml/badge.svg)](https://github.com/babarot/syno/actions/workflows/test.yaml)
 
-Find the Synology NAS on your network and check on it from the terminal.
+Understand your Synology NAS with a CLI for people and an MCP server for AI agents.
 
-syno finds a NAS without logging in, the way [Synology's Web Assistant](https://finds.synology.com/) does, and then reads its state through the DSM Web API: the system, storage pools, volumes and disks, and a health check you can run from cron.
+syno reads how your NAS is set up and running through the DSM Web API, without opening the DSM web UI or connecting over SSH: system health, storage, containers, packages, shared folders, users and scheduled tasks, how the NAS can be reached from outside, and its logs. Each of these commands has an MCP tool that gives an AI agent the same JSON, and leaves out fields that can hold secrets, such as passwords and the scripts of tasks. syno also finds a NAS on the network without logging in, the way [Synology's Web Assistant](https://finds.synology.com/) does, runs a health check you can call from cron, and can start or stop containers and wake the NAS.
 
 ```console
 $ syno discover
