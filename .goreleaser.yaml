@@ -51,7 +51,7 @@ nix:
       name: nur-packages
       token: "{{ .Env.NUR_GITHUB_TOKEN }}"
     homepage: https://github.com/babarot/syno
-    description: Find the Synology NAS on your network and check on it from the terminal
+    description: Understand your Synology NAS with a CLI for people and an MCP server for AI agents
     license: mit
     main_program: syno
     # The skill goes where tools put theirs, so that a Home Manager setup

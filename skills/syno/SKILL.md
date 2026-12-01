@@ -1,12 +1,12 @@
 ---
 name: syno
-description: "Answer questions about a Synology NAS (DSM) with the syno CLI or its MCP tools (syno_*): whether it is healthy, free space and the shared folders that use it, disks and temperatures, load, containers, package and DSM updates, and other DSM state such as users, backups and logs, and start, stop or restart its containers. Use when the user asks about their Synology, NAS or DSM."
+description: "Answer questions about a Synology NAS (DSM) with the syno CLI or its MCP tools (syno_*): whether it is healthy, free space and the shared folders that use it, disks and temperatures, load, containers, package and DSM updates, users, administrators and scheduled tasks, how the NAS can be reached from outside (QuickConnect, DDNS, reverse proxy, SSH, firewall), sign-ins and other logs, other DSM state such as backups, and start, stop or restart its containers. Use when the user asks about their Synology, NAS or DSM."
 license: MIT
 ---
 
 # syno
 
-syno reads the state of a Synology NAS through the DSM Web API. It never changes the NAS, and neither do you: when something needs fixing, tell the user what to do in DSM.
+syno reads the state of a Synology NAS through the DSM Web API. Its MCP tools never change the NAS, and the CLI changes it only through the commands in "Changing the NAS" below. Do not change it otherwise: when something needs fixing, tell the user what to do in DSM.
 
 `syno -h` and `syno <command> -h` describe the commands, flags and output, and the descriptions of the `syno_*` MCP tools describe the tools. Read them before you use a command, rather than guessing; this skill does not repeat them, so that it does not go stale.
 
