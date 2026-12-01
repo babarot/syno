@@ -58,7 +58,9 @@ and the class of the address it came from (lan, link-local, loopback,
 nas-prefix for the NAS's own IPv6 prefix, cgnat, public or unknown), and
 the summary counts lines by kind, user, class, source and pattern over the
 whole period, not only the lines shown. --type system reads the system log.
---type login lists the sign-ins Security Advisor found unusual.
+--type login lists the sign-ins Security Advisor found unusual. --type
+current lists the clients connected now or recently, with the class of
+their address.
 
 The lines hold text typed at sign-in pages, which anyone who can reach the
 NAS can write, and an AI agent may read this output. So a user name that is
@@ -78,7 +80,8 @@ only so many lines.`,
   syno log --since 2026-11-19 --until 2026-11-30
   syno log --kind sign-in,sign-in-failed
   syno log --type system --since 30d
-  syno log --type login`,
+  syno log --type login
+  syno log --type current`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			now := time.Now()
@@ -104,13 +107,15 @@ only so many lines.`,
 				return printLoginReport(os.Stdout, r)
 			case *logReport:
 				return printLogReport(os.Stdout, r)
+			case *connectionReport:
+				return printConnections(os.Stdout, r)
 			}
 			return nil
 		},
 	}
 
 	c.Flags().BoolVar(&asJSON, "json", false, "Output as JSON")
-	c.Flags().StringVar(&opts.Type, "type", "connection", "Log to read: connection, system or login")
+	c.Flags().StringVar(&opts.Type, "type", "connection", "Log to read: connection, system, login, or current for the clients connected now or recently")
 	c.Flags().StringVar(&since, "since", "", "Start of the period: a date, a time or a duration back from now (default 7d)")
 	c.Flags().StringVar(&until, "until", "", "End of the period (default: now)")
 	c.Flags().StringVar(&opts.Keyword, "keyword", "", "Keep only lines that contain this, as DSM matches it")
@@ -167,9 +172,9 @@ func (o *logOptions) validate() error {
 	switch o.Type {
 	case "", "connection":
 		o.Type = "connection"
-	case "system", "login":
+	case "system", "login", "current":
 	default:
-		return fmt.Errorf("unknown log type %q: use connection, system or login", o.Type)
+		return fmt.Errorf("unknown log type %q: use connection, system, login or current", o.Type)
 	}
 	for _, k := range o.Kinds {
 		if !slices.Contains(connlog.Kinds, connlog.Kind(k)) {
@@ -316,6 +321,7 @@ type logSource interface {
 	Logs(ctx context.Context, q dsm.LogQuery) ([]dsm.LogEntry, int, error)
 	OldestLog(ctx context.Context, logType string) (string, error)
 	LoginAlerts(ctx context.Context) ([]dsm.LoginAlert, error)
+	Connections(ctx context.Context) ([]dsm.Connection, error)
 	Users(ctx context.Context) ([]dsm.User, error)
 	Ethernets(ctx context.Context) ([]dsm.Ethernet, error)
 }
@@ -340,8 +346,11 @@ func readLog(ctx context.Context, host string, src logSource, opts logOptions, n
 	known, usersErr := knownUsers(ctx, src)
 	m := masker{known: known, usersKnown: usersErr == nil, on: opts.MaskUnknownUsers}
 
-	if opts.Type == "login" {
+	switch opts.Type {
+	case "login":
 		return readLoginAlerts(ctx, host, src, opts, m, usersErr != nil)
+	case "current":
+		return readConnections(ctx, host, src, opts, m, usersErr != nil)
 	}
 
 	from := opts.From
@@ -531,10 +540,7 @@ func readLoginAlerts(ctx context.Context, host string, src logSource, opts logOp
 	nas, _ := nasPrefixes(ctx, src)
 	r := &loginReport{Host: host, UsersUnavailable: m.on && usersUnavailable, Alerts: []loginAlert{}, Note: logNote}
 	for _, a := range alerts {
-		ua := a.Args.UserAgent
-		if opts.UserAgentLimit > 0 && utf8.RuneCountInString(ua) > opts.UserAgentLimit {
-			ua = string([]rune(ua)[:opts.UserAgentLimit]) + "..."
-		}
+		ua := cutUserAgent(a.Args.UserAgent, opts.UserAgentLimit)
 		r.Alerts = append(r.Alerts, loginAlert{
 			Time: a.Time, Severity: a.Severity, Kind: a.Kind, User: m.user(a.User),
 			IP: a.Args.IP, Class: string(connlog.Classify(a.Args.IP, nas)),
@@ -544,6 +550,85 @@ func readLoginAlerts(ctx context.Context, host string, src logSource, opts logOp
 		})
 	}
 	return r, nil
+}
+
+// connectionReport is the JSON of syno log --type current.
+type connectionReport struct {
+	Host                    string           `json:"host"`
+	UsersUnavailable        bool             `json:"users_unavailable,omitempty"`
+	NASAddressesUnavailable bool             `json:"nas_addresses_unavailable,omitempty"`
+	Connections             []connectionLine `json:"connections"`
+	Note                    string           `json:"note"`
+}
+
+type connectionLine struct {
+	// Time is the last activity, FirstTime when the session started.
+	Time      string `json:"time"`
+	FirstTime string `json:"first_time,omitempty"`
+	User      string `json:"user"`
+	Source    string `json:"source"`
+	Class     string `json:"class"`
+	Type      string `json:"type"`
+	Protocol  string `json:"protocol,omitempty"`
+	// Client is what the client uses, like a shared folder or
+	// "DiskStation Manager".
+	Client    string `json:"client,omitempty"`
+	Location  string `json:"location,omitempty"`
+	Connected bool   `json:"connected"`
+	UserAgent string `json:"user_agent,omitempty"`
+}
+
+// readConnections lists the clients connected now or recently, with the
+// class of their address and user names masked as in the connection log.
+func readConnections(ctx context.Context, host string, src logSource, opts logOptions, m masker, usersUnavailable bool) (*connectionReport, error) {
+	cs, err := src.Connections(ctx)
+	if err != nil {
+		return nil, err
+	}
+	nas, nasErr := nasPrefixes(ctx, src)
+	r := &connectionReport{
+		Host:                    host,
+		UsersUnavailable:        m.on && usersUnavailable,
+		NASAddressesUnavailable: nasErr != nil,
+		Connections:             []connectionLine{},
+		Note:                    logNote,
+	}
+	for _, c := range cs {
+		r.Connections = append(r.Connections, connectionLine{
+			Time: c.Time, FirstTime: c.FirstTime, User: m.user(c.Who),
+			Source: c.From, Class: string(connlog.Classify(c.From, nas)),
+			Type: c.Type, Protocol: c.Protocol, Client: c.Descr, Location: c.Location,
+			Connected: c.Connected, UserAgent: cutUserAgent(c.UserAgent, opts.UserAgentLimit),
+		})
+	}
+	if len(r.Connections) > opts.Limit {
+		r.Connections = r.Connections[:opts.Limit]
+	}
+	return r, nil
+}
+
+// cutUserAgent cuts a user agent to limit characters when limit is above 0.
+func cutUserAgent(ua string, limit int) string {
+	if limit > 0 && utf8.RuneCountInString(ua) > limit {
+		return string([]rune(ua)[:limit]) + "..."
+	}
+	return ua
+}
+
+func printConnections(out io.Writer, r *connectionReport) error {
+	if r.UsersUnavailable {
+		fmt.Fprintln(out, "The local users could not be read, so every user name is shown as unknown-user.")
+	}
+	if len(r.Connections) == 0 {
+		_, err := fmt.Fprintln(out, "No connections now or recently.")
+		return err
+	}
+	w := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(w, "TIME\tUSER\tSOURCE\tCLASS\tTYPE\tCLIENT\tNOW")
+	for _, c := range r.Connections {
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", c.Time, orDash(c.User), c.Source, c.Class, c.Type, orDash(c.Client), yesNo(c.Connected))
+	}
+	return w.Flush()
 }
 
 func printLogReport(out io.Writer, r *logReport) error {

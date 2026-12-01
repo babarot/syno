@@ -3,6 +3,7 @@ package dsm
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -85,5 +86,73 @@ func TestEthernets(t *testing.T) {
 	ps := es[0].IPv6Prefixes()
 	if len(ps) != 2 || ps[0].String() != "2001:db8:1:2::13/64" || ps[1].Bits() != 64 {
 		t.Errorf("prefixes = %v", ps)
+	}
+}
+
+func TestServices(t *testing.T) {
+	srv := serveData(t, `{"service":[{"display_name_section_key":"x","enable_status":"enabled","service_id":"rsyncd"},
+		{"enable_status":"static","service_id":"snmpd"}]}`, func(f map[string][]string) {
+		if f["version"][0] != "3" {
+			t.Errorf("version = %v", f["version"])
+		}
+	})
+	ss, err := NewInsecure(srv.URL).Services(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ss) != 2 || ss[0] != (Service{ID: "rsyncd", Status: "enabled"}) || ss[1].Status != "static" {
+		t.Errorf("got %+v", ss)
+	}
+}
+
+// A setting that decides whether a service is shown on must be in the
+// answer: one that is missing would read as off.
+func TestFileServicesRequireEachSwitch(t *testing.T) {
+	for _, tt := range []struct {
+		name, data string
+		call       func(*Client) error
+	}{
+		{"FTPS", `{"enable_ftp":false}`, func(c *Client) error { _, err := c.FTP(context.Background()); return err }},
+		{"NFS v4", `{"enable_nfs":true}`, func(c *Client) error { _, err := c.NFS(context.Background()); return err }},
+		{"SMB protocols", `{"enable_samba":true}`, func(c *Client) error { _, err := c.SMB(context.Background()); return err }},
+	} {
+		srv := serveData(t, tt.data, nil)
+		if err := tt.call(NewInsecure(srv.URL)); err == nil {
+			t.Errorf("%s: no error", tt.name)
+		}
+	}
+}
+
+func TestFileServicesRequireEnabled(t *testing.T) {
+	srv := serveData(t, `{"workgroup":"WORKGROUP"}`, nil)
+	c := NewInsecure(srv.URL)
+	if _, err := c.SMB(context.Background()); err == nil {
+		t.Error("SMB: no error without enable_samba, which would read as off")
+	}
+	if _, err := c.NFS(context.Background()); err == nil {
+		t.Error("NFS: no error")
+	}
+	if _, err := c.AFPEnabled(context.Background()); err == nil {
+		t.Error("AFP: no error")
+	}
+	if _, err := c.FTP(context.Background()); err == nil {
+		t.Error("FTP: no error")
+	}
+	if _, err := c.AccountProtection(context.Background()); err == nil {
+		t.Error("account protection: no error")
+	}
+}
+
+func TestConnectionsDropDeviceID(t *testing.T) {
+	srv := serveData(t, `{"systime":"x","total":1,"items":[{"can_be_kicked":true,"descr":"DiskStation Manager","did":"SECRET-DEVICE",
+		"first_login_time":"2026/11/29 01:57:12","from":"192.168.1.37","is_current_connected":true,"location":"","pid":123,
+		"protocol":"HTTP/HTTPS","time":"2026/11/29 01:57:12","type":"HTTP/HTTPS","user_agent":"curl","who":"alice"}]}`, nil)
+	cs, err := NewInsecure(srv.URL).Connections(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(cs)
+	if len(cs) != 1 || !cs[0].Connected || cs[0].Who != "alice" || strings.Contains(string(b), "SECRET-DEVICE") {
+		t.Errorf("got %s", b)
 	}
 }

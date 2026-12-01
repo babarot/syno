@@ -30,6 +30,14 @@ var accessAnswers = map[string]string{
 	"SYNO.Core.Terminal get":           `{"enable_ssh":true,"enable_telnet":false,"forbid_console":false,"ssh_port":22,"ssh_cipher":[]}`,
 	"SYNO.Core.Security.Firewall get":  `{"enable_firewall":false,"profile_name":"default"}`,
 	"SYNO.Core.Security.AutoBlock get": `{"attempts":10,"enable":true,"expire_day":0,"within_mins":5}`,
+	"SYNO.Core.Service get": `{"service":[{"display_name_section_key":"x","enable_status":"enabled","service_id":"pkg-synosamba-smbd"},
+		{"enable_status":"enabled","service_id":"ssh-shell"},{"enable_status":"static","service_id":"snmpd"},
+		{"enable_status":"disabled","service_id":"ftpd"},{"enable_status":"enabled","service_id":"rsyncd"}]}`,
+	"SYNO.Core.FileServ.SMB get": `{"enable_samba":true,"smb_min_protocol":1,"smb_max_protocol":3,"workgroup":"WORKGROUP"}`,
+	"SYNO.Core.FileServ.NFS get": `{"enable_nfs":true,"enable_nfs_v4":false,"support_major_ver":4}`,
+	"SYNO.Core.FileServ.AFP get": `{"enable_afp":false,"enable_umask":false}`,
+	"SYNO.Core.FileServ.FTP get": `{"enable_ftp":false,"enable_ftps":false,"custom_port":"55536:55899"}`,
+	"SYNO.Core.SmartBlock get":   `{"enabled":true,"trust_lock":30,"trust_minute":1,"trust_try":10,"untrust_lock":30,"untrust_minute":1,"untrust_try":5}`,
 	"SYNO.Core.Network.Ethernet list": `[{"ifname":"eth0","ip":"192.168.1.13","mask":"255.255.255.0","status":"connected","type":"lan",
 		"ipv6":["2001:db8:1:2::13/64","fe80::13/64"]},{"ifname":"eth1","ip":"192.168.10.2","status":"disconnected","ipv6":[]}]`,
 }
@@ -76,6 +84,18 @@ func TestReadAccess(t *testing.T) {
 	if r.Note == "" {
 		t.Error("no note about what the NAS cannot see")
 	}
+	sv := r.Services
+	if len(sv.Items) != 4 || sv.SMB == nil || !sv.SMB.Enabled || sv.SMB.MinProtocol != 1 || sv.NFS == nil || sv.NFS.V4 || sv.AFP == nil || *sv.AFP || sv.FTP == nil || len(sv.Errors) != 0 {
+		t.Errorf("services = %+v", sv)
+	}
+	for _, it := range sv.Items {
+		if it.ID == "ssh-shell" {
+			t.Error("SSH is listed in services as well as in terminal")
+		}
+	}
+	if ap := r.AccountProtection; ap.Enabled == nil || !*ap.Enabled || ap.Untrusted == nil || ap.Untrusted.Tries != 5 || ap.Trusted.Tries != 10 {
+		t.Errorf("account protection = %+v", ap)
+	}
 }
 
 func TestReadAccessPartial(t *testing.T) {
@@ -84,6 +104,8 @@ func TestReadAccessPartial(t *testing.T) {
 	delete(answers, "SYNO.Core.Security.Firewall get")
 	delete(answers, "SYNO.Core.PortForwarding.Rules load")
 	delete(answers, "SYNO.Core.DDNS.Record list")
+	delete(answers, "SYNO.Core.Service get")
+	delete(answers, "SYNO.Core.FileServ.SMB get")
 	r, err := readAccess(context.Background(), testHost, fakeNAS(t, answers))
 	if err != nil {
 		t.Fatal(err)
@@ -96,13 +118,21 @@ func TestReadAccessPartial(t *testing.T) {
 	if err := printAccess(&buf, r); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"  forwarding    ?\n", "DDNS            ?\n"} {
+	for _, want := range []string{"  forwarding       ?\n", "DDNS               ?\n"} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, buf.String())
 		}
 	}
 	if strings.Contains(buf.String(), "none") {
 		t.Errorf("output says none for a part it could not read:\n%s", buf.String())
+	}
+	if r.Services.Items != nil || r.Services.SMB != nil || len(r.Services.Errors) != 2 || r.Services.NFS == nil {
+		t.Errorf("services = %+v", r.Services)
+	}
+	for _, want := range []string{"Services           ?\n", "  SMB              ?\n"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("output lacks %q", want)
+		}
 	}
 	if len(r.QuickConnect.Errors) != 1 || r.QuickConnect.UPnP != nil || r.QuickConnect.Enabled == nil {
 		t.Errorf("quickconnect = %+v", r.QuickConnect)
@@ -130,23 +160,29 @@ func TestPrintAccess(t *testing.T) {
 	if err := printAccess(&buf, r); err != nil {
 		t.Fatal(err)
 	}
-	want := `QuickConnect    off
-  ID            mynas
-  relay         on
-  services      mobile_apps, dsm_portal
-  UPnP          on (cloudstation)
-Router          not set up in DSM
-  forwarding    tcp 5001 -> 5001 DSM
-DDNS            1 (unverified)
-  Synology      mynas.example.net service_ddns_normal
-Reverse proxy   1
-  app           https://app.example.com:30001 -> http://localhost:3001
-SSH             on, port 22
-Telnet          off
-Firewall        off (profile default)
-Auto block      on, after 10 failed sign-ins within 5 minutes
+	want := `QuickConnect       off
+  ID               mynas
+  relay            on
+  services         mobile_apps, dsm_portal
+  UPnP             on (cloudstation)
+Router             not set up in DSM
+  forwarding       tcp 5001 -> 5001 DSM
+DDNS               1 (unverified)
+  Synology         mynas.example.net service_ddns_normal
+Reverse proxy      1
+  app              https://app.example.com:30001 -> http://localhost:3001
+SSH                on, port 22
+Telnet             off
+Firewall           off (profile default)
+Auto block         on, after 10 failed sign-ins within 5 minutes
+Services           pkg-synosamba-smbd, snmpd (static), rsyncd
+  SMB              on, protocol 1 to 3 (DSM's numbers)
+  NFS              on
+  AFP              off
+  FTP              off
+Account protection on, lock for 30 minutes after 5 failed sign-ins within 1 minutes (untrusted clients)
 Addresses
-  eth0          192.168.1.13, 2001:db8:1:2::13 (global), fe80::13
+  eth0             192.168.1.13, 2001:db8:1:2::13 (global), fe80::13
 
 ` + accessNote + "\n"
 	if got := buf.String(); got != want {

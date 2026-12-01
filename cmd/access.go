@@ -18,28 +18,31 @@ import (
 
 // accessNote is in every answer of syno access, since the router decides
 // most of what reaches the NAS and the NAS cannot see it.
-const accessNote = "The NAS cannot see the router: ports forwarded on it by hand, its firewall for IPv6, and whether the NAS can actually be reached from the internet. Check those on the router, or by connecting from outside."
+const accessNote = "The NAS cannot see the router: ports forwarded on it by hand, its firewall for IPv6, and whether the NAS can actually be reached from the internet. Check those on the router, or by connecting from outside. A service on the LAN can be reached from outside too, when the router forwards its port or does not block connections to a global IPv6 address of the NAS."
 
 func newAccessCmd() *cobra.Command {
 	var asJSON bool
 
 	c := &cobra.Command{
 		Use:   "access",
-		Short: "Show how the NAS can be reached from outside",
-		Long: `Show the settings that decide how the NAS can be reached from outside:
-QuickConnect and the services it exposes, UPnP and the port forwarding DSM
-set up on the router, DDNS host names, reverse proxy rules, SSH and Telnet,
-the firewall, auto block, and the addresses of the NAS, marking IPv6
-addresses that are reachable from the internet unless the router blocks
-them.
+		Short: "Show how the NAS can be reached, on the LAN and from outside",
+		Long: `Show the settings that decide how the NAS can be reached, on the LAN and
+from outside: QuickConnect and the services it exposes, UPnP and the port
+forwarding DSM set up on the router, DDNS host names, reverse proxy rules,
+SSH and Telnet, the system services that run (SMB, NFS, AFP and FTP with
+their main settings), the firewall, auto block, account protection, and the
+addresses of the NAS, marking IPv6 addresses that are reachable from the
+internet unless the router blocks them.
 
 The NAS cannot see the router: ports forwarded on it by hand, its firewall
 for IPv6, and whether the NAS can actually be reached. Check those on the
 router, or by connecting from outside.
 
 A part that DSM does not answer shows "?" and the error, and the rest is
-still shown. In JSON its list is null, which is not the same as empty. Parts marked unverified have not been
-checked against a NAS that has entries in them.`,
+still shown. In JSON its list is null, which is not the same as empty.
+Parts marked unverified have not been checked against a NAS that has
+entries in them. DSM's numbers for the SMB versions are shown as they are,
+since how they map to SMB1, SMB2 and SMB3 has not been checked.`,
 		Example: `  syno access
   syno access --json`,
 		Args: cobra.NoArgs,
@@ -65,16 +68,18 @@ checked against a NAS that has entries in them.`,
 // accessReport is the JSON of syno access --json and the syno_access MCP
 // tool. Each part has its own error.
 type accessReport struct {
-	Host         string           `json:"host"`
-	QuickConnect quickConnectPart `json:"quickconnect"`
-	Router       routerPart       `json:"router"`
-	DDNS         ddnsPart         `json:"ddns"`
-	ReverseProxy reverseProxyPart `json:"reverse_proxy"`
-	Terminal     terminalPart     `json:"terminal"`
-	Firewall     firewallPart     `json:"firewall"`
-	AutoBlock    autoBlockPart    `json:"auto_block"`
-	Addresses    addressesPart    `json:"addresses"`
-	Note         string           `json:"note"`
+	Host              string                `json:"host"`
+	QuickConnect      quickConnectPart      `json:"quickconnect"`
+	Router            routerPart            `json:"router"`
+	DDNS              ddnsPart              `json:"ddns"`
+	ReverseProxy      reverseProxyPart      `json:"reverse_proxy"`
+	Terminal          terminalPart          `json:"terminal"`
+	Firewall          firewallPart          `json:"firewall"`
+	AutoBlock         autoBlockPart         `json:"auto_block"`
+	Services          servicesPart          `json:"services"`
+	AccountProtection accountProtectionPart `json:"account_protection"`
+	Addresses         addressesPart         `json:"addresses"`
+	Note              string                `json:"note"`
 }
 
 type quickConnectPart struct {
@@ -174,6 +179,60 @@ type autoBlockPart struct {
 	Error         string `json:"error,omitempty"`
 }
 
+// servicesPart lists the system services and the main settings of the
+// file services. SSH is in the terminal part, not here.
+type servicesPart struct {
+	// Items is null when SYNO.Core.Service could not be read.
+	Items []serviceRow `json:"items"`
+	SMB   *smbSetting  `json:"smb,omitempty"`
+	NFS   *nfsSetting  `json:"nfs,omitempty"`
+	AFP   *bool        `json:"afp,omitempty"`
+	FTP   *ftpSetting  `json:"ftp,omitempty"`
+	// Errors lists the settings that could not be read.
+	Errors []string `json:"errors,omitempty"`
+}
+
+type serviceRow struct {
+	ID string `json:"id"`
+	// Status is "enabled", "disabled" or "static" (always on), or another
+	// value DSM uses, as it is.
+	Status string `json:"status"`
+}
+
+type smbSetting struct {
+	Enabled bool `json:"enabled"`
+	// MinProtocol and MaxProtocol are DSM's numbers for the SMB versions.
+	MinProtocol int `json:"min_protocol"`
+	MaxProtocol int `json:"max_protocol"`
+}
+
+type nfsSetting struct {
+	Enabled bool `json:"enabled"`
+	V4      bool `json:"v4"`
+}
+
+type ftpSetting struct {
+	Enabled      bool   `json:"enabled"`
+	FTPS         bool   `json:"ftps"`
+	PassivePorts string `json:"passive_ports,omitempty"`
+}
+
+type accountProtectionPart struct {
+	Enabled *bool `json:"enabled,omitempty"`
+	// Untrusted and Trusted are the limits for clients DSM does not and
+	// does trust: after Tries failed sign-ins within Minutes, the account
+	// is locked for that client for LockMinutes.
+	Untrusted *protectionLimit `json:"untrusted,omitempty"`
+	Trusted   *protectionLimit `json:"trusted,omitempty"`
+	Error     string           `json:"error,omitempty"`
+}
+
+type protectionLimit struct {
+	Tries       int `json:"tries"`
+	Minutes     int `json:"minutes"`
+	LockMinutes int `json:"lock_minutes"`
+}
+
 type addressesPart struct {
 	Interfaces []interfaceAddrs `json:"interfaces"`
 	Error      string           `json:"error,omitempty"`
@@ -207,6 +266,12 @@ type accessSource interface {
 	Firewall(ctx context.Context) (*dsm.Firewall, error)
 	AutoBlock(ctx context.Context) (*dsm.AutoBlock, error)
 	Ethernets(ctx context.Context) ([]dsm.Ethernet, error)
+	Services(ctx context.Context) ([]dsm.Service, error)
+	SMB(ctx context.Context) (*dsm.SMB, error)
+	NFS(ctx context.Context) (*dsm.NFS, error)
+	AFPEnabled(ctx context.Context) (bool, error)
+	FTP(ctx context.Context) (*dsm.FTP, error)
+	AccountProtection(ctx context.Context) (*dsm.AccountProtection, error)
 }
 
 // listAccess reads the settings as syno access shows them.
@@ -403,7 +468,88 @@ func readAccess(ctx context.Context, host string, src accessSource) (*accessRepo
 		return nil
 	})
 
+	sv := &r.Services
+	var svMu sync.Mutex
+	svErr := func(err error) error {
+		svMu.Lock()
+		sv.Errors = append(sv.Errors, err.Error())
+		svMu.Unlock()
+		return err
+	}
+	call(func() error {
+		ss, err := src.Services(ctx)
+		if err != nil {
+			return svErr(err)
+		}
+		items := []serviceRow{}
+		for _, s := range ss {
+			if s.ID == "ssh-shell" {
+				continue
+			}
+			items = append(items, serviceRow{ID: s.ID, Status: s.Status})
+		}
+		svMu.Lock()
+		sv.Items = items
+		svMu.Unlock()
+		return nil
+	})
+	call(func() error {
+		s, err := src.SMB(ctx)
+		if err != nil {
+			return svErr(err)
+		}
+		svMu.Lock()
+		sv.SMB = &smbSetting{Enabled: s.Enabled, MinProtocol: s.MinProtocol, MaxProtocol: s.MaxProtocol}
+		svMu.Unlock()
+		return nil
+	})
+	call(func() error {
+		n, err := src.NFS(ctx)
+		if err != nil {
+			return svErr(err)
+		}
+		svMu.Lock()
+		sv.NFS = &nfsSetting{Enabled: n.Enabled, V4: n.V4}
+		svMu.Unlock()
+		return nil
+	})
+	call(func() error {
+		on, err := src.AFPEnabled(ctx)
+		if err != nil {
+			return svErr(err)
+		}
+		svMu.Lock()
+		sv.AFP = &on
+		svMu.Unlock()
+		return nil
+	})
+	call(func() error {
+		f, err := src.FTP(ctx)
+		if err != nil {
+			return svErr(err)
+		}
+		svMu.Lock()
+		sv.FTP = &ftpSetting{Enabled: f.Enabled, FTPS: f.FTPS, PassivePorts: f.PassivePorts}
+		svMu.Unlock()
+		return nil
+	})
+
+	call(func() error {
+		a, err := src.AccountProtection(ctx)
+		if err != nil {
+			r.AccountProtection.Error = err.Error()
+			return err
+		}
+		r.AccountProtection = accountProtectionPart{
+			Enabled:   &a.Enabled,
+			Untrusted: &protectionLimit{Tries: a.UntrustedTries, Minutes: a.UntrustedMins, LockMinutes: a.UntrustedLock},
+			Trusted:   &protectionLimit{Tries: a.TrustedTries, Minutes: a.TrustedMins, LockMinutes: a.TrustedLock},
+		}
+		return nil
+	})
+
 	wg.Wait()
+	slices.Sort(sv.Errors)
 	if len(errs) == calls {
 		return nil, errs[0]
 	}
@@ -464,10 +610,10 @@ func onOff(b *bool) string {
 func printAccess(out io.Writer, r *accessReport) error {
 	var b strings.Builder
 	line := func(label, format string, args ...any) {
-		fmt.Fprintf(&b, "%-15s %s\n", label, fmt.Sprintf(format, args...))
+		fmt.Fprintf(&b, "%-18s %s\n", label, fmt.Sprintf(format, args...))
 	}
 	sub := func(label, format string, args ...any) {
-		fmt.Fprintf(&b, "  %-13s %s\n", label, fmt.Sprintf(format, args...))
+		fmt.Fprintf(&b, "  %-16s %s\n", label, fmt.Sprintf(format, args...))
 	}
 	errorsOf := func(errs ...string) {
 		for _, e := range errs {
@@ -601,6 +747,21 @@ func printAccess(out io.Writer, r *accessReport) error {
 	}
 	errorsOf(a.Error)
 
+	printServices(line, sub, r.Services)
+	errorsOf(r.Services.Errors...)
+
+	ap := r.AccountProtection
+	switch {
+	case ap.Enabled == nil:
+		line("Account protection", "?")
+	case *ap.Enabled && ap.Untrusted != nil:
+		line("Account protection", "on, lock for %d minutes after %d failed sign-ins within %d minutes (untrusted clients)",
+			ap.Untrusted.LockMinutes, ap.Untrusted.Tries, ap.Untrusted.Minutes)
+	default:
+		line("Account protection", "off")
+	}
+	errorsOf(ap.Error)
+
 	if r.Addresses.Interfaces == nil {
 		line("Addresses", "?")
 	} else {
@@ -628,4 +789,51 @@ func printAccess(out io.Writer, r *accessReport) error {
 	fmt.Fprintf(&b, "\n%s\n", r.Note)
 	_, err := io.WriteString(out, b.String())
 	return err
+}
+
+// printServices writes the services part: the running services, and the
+// main settings of the file services syno knows.
+func printServices(line, sub func(label, format string, args ...any), s servicesPart) {
+	if s.Items == nil {
+		line("Services", "?")
+	} else {
+		var running []string
+		for _, it := range s.Items {
+			switch it.Status {
+			case "disabled":
+			case "enabled":
+				running = append(running, it.ID)
+			default:
+				running = append(running, it.ID+" ("+it.Status+")")
+			}
+		}
+		line("Services", "%s", orDash(strings.Join(running, ", ")))
+	}
+	switch {
+	case s.SMB == nil:
+		sub("SMB", "?")
+	case s.SMB.Enabled:
+		sub("SMB", "on, protocol %d to %d (DSM's numbers)", s.SMB.MinProtocol, s.SMB.MaxProtocol)
+	default:
+		sub("SMB", "off")
+	}
+	switch {
+	case s.NFS == nil:
+		sub("NFS", "?")
+	case s.NFS.Enabled && s.NFS.V4:
+		sub("NFS", "on, v4 too")
+	case s.NFS.Enabled:
+		sub("NFS", "on")
+	default:
+		sub("NFS", "off")
+	}
+	sub("AFP", "%s", onOff(s.AFP))
+	switch {
+	case s.FTP == nil:
+		sub("FTP", "?")
+	case s.FTP.Enabled || s.FTP.FTPS:
+		sub("FTP", "FTP %s, FTPS %s, passive ports %s", onOff(&s.FTP.Enabled), onOff(&s.FTP.FTPS), orDash(s.FTP.PassivePorts))
+	default:
+		sub("FTP", "off")
+	}
 }

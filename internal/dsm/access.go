@@ -333,3 +333,139 @@ func (t *Text) UnmarshalJSON(b []byte) error {
 	*t = Text(strings.TrimSpace(string(b)))
 	return nil
 }
+
+// Service is one entry of SYNO.Core.Service get: a system service and
+// whether it runs.
+type Service struct {
+	// ID is like "pkg-synosamba-smbd", "nfs-server", "rsyncd" or
+	// "ssh-shell".
+	ID string `json:"service_id"`
+	// Status is "enabled", "disabled" or "static" (always on, not set by
+	// the user), as far as seen.
+	Status string `json:"enable_status"`
+}
+
+// Services lists the system services with whether each runs.
+func (c *Client) Services(ctx context.Context) ([]Service, error) {
+	var raw json.RawMessage
+	if err := c.Call(ctx, "SYNO.Core.Service", 3, "get", nil, &raw); err != nil {
+		return nil, err
+	}
+	return listOf[Service]("SYNO.Core.Service", "get", raw, "service")
+}
+
+// SMB is the SMB file service setting. MinProtocol and MaxProtocol are
+// DSM's numbers for the SMB versions; how they map to SMB1, SMB2 and SMB3
+// has not been checked.
+type SMB struct {
+	Enabled     bool `json:"enable_samba"`
+	MinProtocol int  `json:"smb_min_protocol"`
+	MaxProtocol int  `json:"smb_max_protocol"`
+}
+
+// SMB returns the SMB setting.
+func (c *Client) SMB(ctx context.Context) (*SMB, error) {
+	var out struct {
+		Enabled *bool `json:"enable_samba"`
+		Min     *int  `json:"smb_min_protocol"`
+		Max     *int  `json:"smb_max_protocol"`
+	}
+	if err := c.Call(ctx, "SYNO.Core.FileServ.SMB", 3, "get", nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Enabled == nil || out.Min == nil || out.Max == nil {
+		return nil, fmt.Errorf("SYNO.Core.FileServ.SMB.get: the answer lacks enable_samba or the protocols")
+	}
+	return &SMB{Enabled: *out.Enabled, MinProtocol: *out.Min, MaxProtocol: *out.Max}, nil
+}
+
+// NFS is the NFS file service setting.
+type NFS struct {
+	Enabled bool `json:"enable_nfs"`
+	V4      bool `json:"enable_nfs_v4"`
+}
+
+// NFS returns the NFS setting.
+func (c *Client) NFS(ctx context.Context) (*NFS, error) {
+	var out struct {
+		Enabled *bool `json:"enable_nfs"`
+		V4      *bool `json:"enable_nfs_v4"`
+	}
+	if err := c.Call(ctx, "SYNO.Core.FileServ.NFS", 3, "get", nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Enabled == nil || out.V4 == nil {
+		return nil, fmt.Errorf("SYNO.Core.FileServ.NFS.get: the answer lacks enable_nfs or enable_nfs_v4")
+	}
+	return &NFS{Enabled: *out.Enabled, V4: *out.V4}, nil
+}
+
+// AFPEnabled reports whether the AFP file service runs.
+func (c *Client) AFPEnabled(ctx context.Context) (bool, error) {
+	var out struct {
+		Enabled *bool `json:"enable_afp"`
+	}
+	if err := c.Call(ctx, "SYNO.Core.FileServ.AFP", 2, "get", nil, &out); err != nil {
+		return false, err
+	}
+	if out.Enabled == nil {
+		return false, fmt.Errorf("SYNO.Core.FileServ.AFP.get: the answer has no %q", "enable_afp")
+	}
+	return *out.Enabled, nil
+}
+
+// FTP is the FTP file service setting.
+type FTP struct {
+	Enabled bool `json:"enable_ftp"`
+	FTPS    bool `json:"enable_ftps"`
+	// PassivePorts is like "55536:55899".
+	PassivePorts string `json:"custom_port"`
+}
+
+// FTP returns the FTP setting.
+func (c *Client) FTP(ctx context.Context) (*FTP, error) {
+	var out struct {
+		Enabled *bool  `json:"enable_ftp"`
+		FTPS    *bool  `json:"enable_ftps"`
+		Ports   string `json:"custom_port"`
+	}
+	if err := c.Call(ctx, "SYNO.Core.FileServ.FTP", 3, "get", nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Enabled == nil || out.FTPS == nil {
+		return nil, fmt.Errorf("SYNO.Core.FileServ.FTP.get: the answer lacks enable_ftp or enable_ftps")
+	}
+	return &FTP{Enabled: *out.Enabled, FTPS: *out.FTPS, PassivePorts: out.Ports}, nil
+}
+
+// AccountProtection is DSM's account protection (Security > Account >
+// Account Protection, SYNO.Core.SmartBlock): after a number of failed
+// sign-ins within some minutes from one client, the account is locked for
+// that client for some minutes. Trusted clients have their own limits. It
+// is not Secure SignIn.
+type AccountProtection struct {
+	Enabled        bool `json:"enabled"`
+	UntrustedTries int  `json:"untrust_try"`
+	UntrustedMins  int  `json:"untrust_minute"`
+	UntrustedLock  int  `json:"untrust_lock"`
+	TrustedTries   int  `json:"trust_try"`
+	TrustedMins    int  `json:"trust_minute"`
+	TrustedLock    int  `json:"trust_lock"`
+}
+
+// AccountProtection returns the account protection setting.
+func (c *Client) AccountProtection(ctx context.Context) (*AccountProtection, error) {
+	var out struct {
+		AccountProtection
+		Enabled *bool `json:"enabled"`
+	}
+	if err := c.Call(ctx, "SYNO.Core.SmartBlock", 1, "get", nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Enabled == nil {
+		return nil, fmt.Errorf("SYNO.Core.SmartBlock.get: the answer has no %q", "enabled")
+	}
+	a := out.AccountProtection
+	a.Enabled = *out.Enabled
+	return &a, nil
+}
