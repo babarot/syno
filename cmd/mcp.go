@@ -328,10 +328,9 @@ func newMCPServer(b backend, allowAPI bool) *mcp.Server {
 		if limit <= 0 {
 			limit = 100
 		}
-		out, err := b.Logs(ctx, logOptions{
-			Type: in.Type, From: from, To: to, Keyword: in.Keyword, Kinds: in.Kinds, Limit: min(limit, 1000),
-			MaskUnknownUsers: true, MaskUnparsed: true, UserAgentLimit: 200,
-		})
+		opts := logOptions{Type: in.Type, From: from, To: to, Keyword: in.Keyword, Kinds: in.Kinds, Limit: min(limit, 1000)}
+		opts.setMasking(true)
+		out, err := b.Logs(ctx, opts)
 		return nil, out, err
 	})
 
