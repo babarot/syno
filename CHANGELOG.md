@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.6.0](https://github.com/babarot/syno/compare/v0.5.1...v0.6.0) - 2026-12-01
+### New Features
+- Add syno account list by @babarot in https://github.com/babarot/syno/pull/47
+- Add syno access by @babarot in https://github.com/babarot/syno/pull/48
+- Add syno log by @babarot in https://github.com/babarot/syno/pull/49
+### Bug fixes
+- Bump Go to 1.26.11 for GO-2026-6859 by @babarot in https://github.com/babarot/syno/pull/45
+### Improvements
+- Check vulnerabilities, tidiness and coverage in CI by @babarot in https://github.com/babarot/syno/pull/41
+- Explain "no route to host" when the NAS cannot be reached by @babarot in https://github.com/babarot/syno/pull/46
+### Refactorings
+- Describe syno as a CLI and MCP server for understanding a NAS by @babarot in https://github.com/babarot/syno/pull/50
+
 ## [v0.5.1](https://github.com/babarot/syno/compare/v0.5.0...v0.5.1) - 2026-10-28
 ### Bug fixes
 - Show zero power-on hours of a new disk instead of a dash by @babarot in https://github.com/babarot/syno/pull/37
