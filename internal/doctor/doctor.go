@@ -123,6 +123,14 @@ type Source interface {
 	Containers(ctx context.Context) ([]dsm.Container, error)
 	Packages(ctx context.Context) ([]dsm.Package, error)
 	StorePackages(ctx context.Context) ([]dsm.StorePackage, error)
+	SecurityRules(ctx context.Context) ([]dsm.SecurityRule, error)
+	SecurityChecklist(ctx context.Context) (string, error)
+	SecurityChecklistRules(ctx context.Context, group string) ([]dsm.SecurityChecklistRule, error)
+	MailNotification(ctx context.Context) (bool, int, error)
+	PushNotification(ctx context.Context) (bool, int, error)
+	WebhookNotification(ctx context.Context) (int, error)
+	SMSNotification(ctx context.Context) (bool, int, error)
+	UPS(ctx context.Context) (*dsm.UPS, error)
 }
 
 // Env is passed to every check.
@@ -150,7 +158,9 @@ var Checks = []Check{
 	{"reboot", "No reboot is pending to finish an update", checkReboot},
 	{"dsm-update", "DSM is up to date (the NAS asks Synology's update server)", checkDSMUpdate},
 	{"package-update", "No package has a security update in Package Center", checkPackageUpdate},
-	{"security-advisor", "Security Advisor has no findings and scanned recently", checkSecurityAdvisor},
+	{"security-advisor", "Security Advisor has no findings, scanned recently, and checks at least half as much as DSM's home checklist", checkSecurityAdvisor},
+	{"notifications", "DSM has a way to deliver notifications: mail, push to a paired device, a webhook or SMS", checkNotifications},
+	{"ups", "A UPS that DSM watches is connected and on line power (ok when no UPS is used)", checkUPS},
 	{"certificates", "Certificates are valid and not about to expire", checkCertificates},
 	{"containers", "Running containers are healthy and none keeps restarting (skipped without Container Manager)", checkContainers},
 }
