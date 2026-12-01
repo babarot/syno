@@ -63,6 +63,11 @@ func (f *fakeBackend) Logs(_ context.Context, opts logOptions) (any, error) {
 	return &logReport{Host: testHost, Type: "connection"}, f.err
 }
 
+func (f *fakeBackend) Notifications(_ context.Context, opts notificationOptions) (any, error) {
+	f.args = []any{opts.Level, opts.Limit, opts.Mask, opts.From.IsZero()}
+	return &notificationReport{Host: testHost, Kept: 0, Notifications: []notificationLine{}, Note: notificationNote}, f.err
+}
+
 func (f *fakeBackend) APIList(_ context.Context, filter string) (any, error) {
 	f.args = []any{filter}
 	return &apiList{Host: testHost, APIs: map[string]dsm.APIInfo{"SYNO.Core.Share": {Path: "entry.cgi", MinVersion: 1, MaxVersion: 1, RequestFormat: "JSON"}}}, f.err
@@ -105,7 +110,7 @@ func callTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]
 }
 
 func TestMCPTools(t *testing.T) {
-	base := []string{"syno_access", "syno_accounts", "syno_api_list", "syno_containers", "syno_doctor", "syno_logs", "syno_packages", "syno_shares", "syno_status"}
+	base := []string{"syno_access", "syno_accounts", "syno_api_list", "syno_containers", "syno_doctor", "syno_logs", "syno_notifications", "syno_packages", "syno_shares", "syno_status"}
 	for _, allowAPI := range []bool{false, true} {
 		cs := connectMCP(t, &fakeBackend{}, allowAPI)
 		r, err := cs.ListTools(context.Background(), nil)
@@ -160,6 +165,8 @@ func TestMCPCalls(t *testing.T) {
 			`{"host":"` + testHost + `","users":{"items":[{"name":"admin","disabled":true,"two_factor":false}]},"administrators":{"members":null},"two_factor":{},"tasks":{"items":null}}`},
 		{"syno_logs", map[string]any{"kinds": []string{"sign-in"}, "since": "7d"}, []any{"", []string{"sign-in"}, 100, true, true, 200, false}, ""},
 		{"syno_logs", map[string]any{"type": "system", "limit": 5000}, []any{"system", nil, 1000, true, true, 200, true}, ""},
+		{"syno_notifications", map[string]any{"level": "warn", "since": "30d"}, []any{"warn", 100, true, false}, ""},
+		{"syno_notifications", nil, []any{"", 100, true, true}, ""},
 		{"syno_api_list", map[string]any{"filter": "share"}, []any{"share"}, `{"host":"` + testHost + `","apis":{"SYNO.Core.Share":{"path":"entry.cgi","minVersion":1,"maxVersion":1,"requestFormat":"JSON"}}}`},
 		{"syno_api", map[string]any{"api": "SYNO.Core.Share", "method": "list", "params": map[string]any{"additional": `["share_quota"]`}},
 			[]any{"SYNO.Core.Share", "list", 0, url.Values{"additional": {`["share_quota"]`}}}, `{"host":"` + testHost + `","data":{"shares":[]}}`},

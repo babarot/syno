@@ -403,7 +403,12 @@ func readLog(ctx context.Context, host string, src logSource, opts logOptions, n
 	return r, nil
 }
 
-func knownUsers(ctx context.Context, src logSource) (map[string]bool, error) {
+// userLister is the part of dsm.Client that knownUsers uses.
+type userLister interface {
+	Users(ctx context.Context) ([]dsm.User, error)
+}
+
+func knownUsers(ctx context.Context, src userLister) (map[string]bool, error) {
 	us, err := src.Users(ctx)
 	if err != nil {
 		return nil, err
@@ -438,6 +443,9 @@ type masker struct {
 	usersKnown bool
 	on         bool
 }
+
+// User is user, for notify.Masker.
+func (m masker) User(name string) string { return m.user(name) }
 
 // user returns name, or unknown-user when it is not a local user. SYSTEM
 // is DSM itself.
