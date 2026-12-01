@@ -8,16 +8,19 @@
 // one table for DSM and one for each package. Only placeholders known to
 // carry values that DSM makes (dates, sizes, IDs, versions, addresses) or
 // names an administrator gives (volumes, pools, packages, containers) are
-// shown, and only for the tables checked against a real NAS. Any other value
-// becomes [X], since a script or a third-party package can put any text in a
-// notification.
+// shown, only for the tables checked against a real NAS, and only when the
+// value has the shape of its kind. Any other value becomes [X], since a
+// script or a third-party package can put any text in a notification, even
+// under one of DSM's keys.
 package notify
 
 import (
 	"encoding/json"
 	"html"
+	"net/netip"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // Template is one message of a table of SYNO.Core.DSMNotify.Strings.
@@ -211,28 +214,30 @@ func Render(n Notification, names []string, tables map[string]Table, opts Option
 		case !ok:
 			return Masked
 		case !opts.Mask:
-			return resolve(v, params)
+			return resolve(v, params, false)
 		case users[name]:
 			if opts.Users != nil {
 				return opts.Users.User(v)
 			}
 			return Masked
 		case allowed(table, name):
-			return resolve(v, params)
+			v = resolve(v, params, true)
+			if !fits(name, v) {
+				return Masked
+			}
+			return v
 		default:
 			return Masked
 		}
 	}
 
+	// Params holds the placeholders of the template only: the names in the
+	// notification itself are as untrusted as its values.
 	r.Params = map[string]string{}
-	for k := range params {
-		name := strings.TrimSuffix(strings.TrimPrefix(k, "%"), "%")
-		if len(name)+2 != len(k) || links[name] || strings.HasPrefix(name, "_") {
-			// Not a placeholder (MAIL_TYPE and other flags), a link, or a
-			// text key that other values refer to.
-			continue
+	for _, m := range placeholder.FindAllStringSubmatch(tpl.Msg, -1) {
+		if name := m[1]; !links[name] {
+			r.Params[name] = shown(name)
 		}
-		r.Params[name] = shown(name)
 	}
 
 	msg := placeholder.ReplaceAllStringFunc(tpl.Msg, func(m string) string {
@@ -246,6 +251,65 @@ func Render(n Notification, names []string, tables map[string]Table, opts Option
 func allowed(table, name string) bool {
 	extra, ok := verified[table]
 	return ok && (system[name] || extra[name])
+}
+
+// Shapes of the values whose form is fixed. A value of one of these
+// placeholders is shown only when it has the shape, so that a notification
+// sent under DSM's key by a script cannot put text in it. The other
+// allowed placeholders are names an administrator gives, which have no
+// fixed shape and are checked only by fitsName.
+var (
+	date     = regexp.MustCompile(`^\d{4}-\d{1,2}-\d{1,2}$`)
+	clock    = regexp.MustCompile(`^\d{1,2}:\d{2}(:\d{2})?$`)
+	number   = regexp.MustCompile(`^-?\d+(\.\d+)?%?$`)
+	hostname = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$`)
+	version  = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,32}( [A-Za-z0-9._+-]{1,32}){0,3}$`)
+	urlShape = regexp.MustCompile(`^https?://[^\s<>"]{1,300}$`)
+)
+
+var shapes = map[string]func(string) bool{
+	"DATE": date.MatchString, "TIME": clock.MatchString,
+	"HOSTNAME": hostname.MatchString, "DISKSTATION": hostname.MatchString, "HA_HOSTNAME": hostname.MatchString,
+	"ORI_HOSTNAME": hostname.MatchString, "OSNAME": hostname.MatchString,
+	"IP": isAddr, "IP_ADDR": isAddr, "CLIENT_IP": isAddr, "EXTERNAL_IP": isAddr,
+	"HTTP_URL": urlShape.MatchString, "HTTPS_URL": urlShape.MatchString,
+	"NEW_VERSION": version.MatchString, "REQUIRED_VER": version.MatchString, "PKG_VER": version.MatchString,
+	"PKG_VERSION": version.MatchString, "TARGET_DSM_VERSION": version.MatchString,
+}
+
+func init() {
+	for _, n := range []string{
+		"PORT", "COUNTDOWN_MINUTE", "THRESHOLD", "USAGE", "PERCENT", "FREE_SPACE", "VOLUME_SIZE", "SIZE",
+		"MIN_SIZE_MB", "AVAIL_SIZE_MB", "TEMP_VOLUME_SIZE", "TOTAL_DISK", "DISK_NUMBER", "PKG_NUM",
+		"PARTITION_NUMBER", "PARTITION_NUM", "DISK_LIFE", "DISK_LIFE_MONTH_VALUE", "VOLUME_ID",
+		"VOLUME_ID_ENCODED", "POOL_ID", "DISK_ID", "EUNIT_ID", "EBOX_ID", "RAID_ID", "SSD_ID", "CACHE_ID",
+		"SPACE_ID", "FANID", "FAN_ID", "POWERID", "MOD_ID", "LINK_ID", "CONTROLLOR_ID", "CONTAINERS_COUNT",
+	} {
+		shapes[n] = number.MatchString
+	}
+}
+
+func isAddr(s string) bool {
+	_, err := netip.ParseAddr(s)
+	return err == nil
+}
+
+// fitsName reports whether a value can be a name an administrator gave: a
+// single line of at most 128 characters.
+func fitsName(s string) bool {
+	if len([]rune(s)) > 128 {
+		return false
+	}
+	return !strings.ContainsFunc(s, unicode.IsControl)
+}
+
+// fits reports whether the value of an allowed placeholder has the shape
+// its kind requires.
+func fits(name, v string) bool {
+	if shape, ok := shapes[name]; ok {
+		return shape(v)
+	}
+	return fitsName(v)
 }
 
 // readParams reads the placeholder values of a notification, which DSM
@@ -271,18 +335,22 @@ func readParams(msg []string) (map[string]string, bool) {
 
 // resolve replaces the references to text keys in a value, like the
 // "%_POOL%" in "%_POOL% 1" whose own value is "dsm:volume:volume_storage_pool".
-func resolve(v string, params map[string]string) string {
+// When masking, a reference is named only when its value is a text key in
+// i18n, and is Masked otherwise, since the value it points to is as
+// untrusted as any other.
+func resolve(v string, params map[string]string, mask bool) string {
 	return placeholder.ReplaceAllStringFunc(v, func(m string) string {
-		if !strings.HasPrefix(m, "%_") {
-			return m
-		}
 		key, ok := params[m]
-		if !ok {
-			return m
-		}
-		if name, ok := i18n[key]; ok {
+		if name, known := i18n[key]; ok && known {
 			return name
 		}
-		return key
+		switch {
+		case !mask && ok:
+			return key
+		case !mask:
+			return m
+		default:
+			return Masked
+		}
 	})
 }

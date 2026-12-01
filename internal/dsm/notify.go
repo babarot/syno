@@ -28,8 +28,9 @@ type Notification struct {
 // Notifications returns the notifications the notification center keeps,
 // the newest first. DSM keeps only the latest ones (30 on DSM 7.2.2) and
 // ignores offset and limit. DSM keeps which notifications were read in the
-// user setting SYNO.SDS.DSMNotify.Tray.lastRead, which its web UI writes
-// when the tray is opened; reading them here left it unchanged.
+// user setting SYNO.SDS.DSMNotify.Tray.lastRead, which its web UI is
+// thought to write when the tray is opened. Whether reading them here
+// leaves it unchanged while some are unread has not been checked yet.
 func (c *Client) Notifications(ctx context.Context) ([]Notification, error) {
 	var raw json.RawMessage
 	params := url.Values{"action": {"load"}}
