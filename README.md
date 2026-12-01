@@ -273,7 +273,7 @@ backup   script         root (script)   yes       2026-12-02 03:00
 cleanup  event_script   root (script)   yes       bootup
 ```
 
-`--json` adds the schedule, the triggering event and the mail notification of each task. The script a task runs is not shown, since it can hold secrets; open the task in DSM to read it. Users of a directory such as LDAP are not listed. A part that DSM does not answer is reported as an error in its place, and the rest is still shown.
+`--json` adds the schedule, the triggering event and the mail notification of each task. The script a task runs is not shown, since it can hold secrets; open the task in DSM to read it. Users of a directory such as LDAP are not listed. A part that DSM does not answer shows the error in its place, and the rest is still shown; in JSON its list is `null`, which is not the same as empty.
 
 ```bash
 syno account list --json

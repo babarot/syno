@@ -276,7 +276,7 @@ func newMCPServer(b backend, allowAPI bool) *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "syno_accounts",
 		Description: "List who can use the Synology NAS and what runs on it: the local users with their email, whether each is disabled, an administrator and using 2FA (codes from an authenticator app), the members of the administrators group, who DSM requires to use 2FA, and the tasks of Task Scheduler with the user each runs as, its schedule or triggering event, and its mail notification. " +
-			"root_script marks a user-defined script that runs as root; the script itself is not returned, since it can hold secrets, so tell the user to open the task in DSM to read it. Users of a directory such as LDAP are not listed. A part DSM does not answer has an error in place of its items.",
+			"root_script marks a user-defined script that runs as root; the script itself is not returned, since it can hold secrets, so tell the user to open the task in DSM to read it. Users of a directory such as LDAP are not listed. A part DSM does not answer has an error and a null list, which means unknown, not none.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
 		out, err := b.Accounts(ctx)
@@ -286,7 +286,7 @@ func newMCPServer(b backend, allowAPI bool) *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "syno_access",
 		Description: "Show how the Synology NAS can be reached from outside: QuickConnect (ID, relay, the services it exposes, and whether it forwards ports on the router through UPnP), the router set up in DSM and the ports DSM forwards on it, DDNS host names, reverse proxy rules, SSH and Telnet, the firewall, auto block of failed sign-ins, and the addresses of the NAS, with scope global for an IPv6 address the internet can reach unless the router blocks it. " +
-			"The NAS cannot see the router: ports forwarded on it by hand, its IPv6 firewall, and whether the NAS is actually reachable; say so and ask the user to check the router or connect from outside. Parts marked unverified have not been checked against a NAS with entries in them. A part DSM does not answer has an error in its place.",
+			"The NAS cannot see the router: ports forwarded on it by hand, its IPv6 firewall, and whether the NAS is actually reachable; say so and ask the user to check the router or connect from outside. Parts marked unverified have not been checked against a NAS with entries in them. A part DSM does not answer has an error and a null list, which means unknown, not none.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
 		out, err := b.Access(ctx)

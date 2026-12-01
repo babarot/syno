@@ -82,9 +82,27 @@ func TestReadAccessPartial(t *testing.T) {
 	answers := maps.Clone(accessAnswers)
 	delete(answers, "SYNO.Core.QuickConnect.Upnp get")
 	delete(answers, "SYNO.Core.Security.Firewall get")
+	delete(answers, "SYNO.Core.PortForwarding.Rules load")
+	delete(answers, "SYNO.Core.DDNS.Record list")
 	r, err := readAccess(context.Background(), testHost, fakeNAS(t, answers))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// A list that could not be read must not read as none.
+	if r.Router.PortForwarding != nil || r.DDNS.Records != nil {
+		t.Errorf("unread lists are not null: forwarding %v, ddns %v", r.Router.PortForwarding, r.DDNS.Records)
+	}
+	var buf bytes.Buffer
+	if err := printAccess(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"  forwarding    ?\n", "DDNS            ?\n"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, buf.String())
+		}
+	}
+	if strings.Contains(buf.String(), "none") {
+		t.Errorf("output says none for a part it could not read:\n%s", buf.String())
 	}
 	if len(r.QuickConnect.Errors) != 1 || r.QuickConnect.UPnP != nil || r.QuickConnect.Enabled == nil {
 		t.Errorf("quickconnect = %+v", r.QuickConnect)

@@ -37,8 +37,8 @@ The NAS cannot see the router: ports forwarded on it by hand, its firewall
 for IPv6, and whether the NAS can actually be reached. Check those on the
 router, or by connecting from outside.
 
-A part that DSM does not answer is reported as an error in place of the
-part, and the rest is still shown. Parts marked unverified have not been
+A part that DSM does not answer shows "?" and the error, and the rest is
+still shown. In JSON its list is null, which is not the same as empty. Parts marked unverified have not been
 checked against a NAS that has entries in them.`,
 		Example: `  syno access
   syno access --json`,
@@ -100,9 +100,11 @@ type upnpSetting struct {
 type routerPart struct {
 	// Configured is whether a router is set up in DSM's Router
 	// Configuration, through which DSM forwards ports.
-	Configured     *bool      `json:"configured,omitempty"`
-	Brand          string     `json:"brand,omitempty"`
-	Model          string     `json:"model,omitempty"`
+	Configured *bool  `json:"configured,omitempty"`
+	Brand      string `json:"brand,omitempty"`
+	Model      string `json:"model,omitempty"`
+	// PortForwarding is null when the rules could not be read, which is
+	// not the same as none.
 	PortForwarding []portRule `json:"port_forwarding"`
 	Unverified     bool       `json:"unverified"`
 	Errors         []string   `json:"errors,omitempty"`
@@ -116,6 +118,8 @@ type portRule struct {
 	Protocol   string `json:"protocol,omitempty"`
 }
 
+// The lists in the parts below are null when they could not be read, and
+// empty when there are none.
 type ddnsPart struct {
 	Records    []ddnsRecord `json:"records"`
 	Unverified bool         `json:"unverified"`
@@ -293,7 +297,6 @@ func readAccess(ctx context.Context, host string, src accessSource) (*accessRepo
 
 	rt := &r.Router
 	rt.Unverified = true
-	rt.PortForwarding = []portRule{}
 	var rtMu sync.Mutex
 	call(func() error {
 		conf, err := src.Router(ctx)
@@ -315,6 +318,7 @@ func readAccess(ctx context.Context, host string, src accessSource) (*accessRepo
 			rt.Errors = append(rt.Errors, err.Error())
 			return err
 		}
+		rt.PortForwarding = []portRule{}
 		for _, p := range rules {
 			rt.PortForwarding = append(rt.PortForwarding, portRule{
 				Enabled: p.Enabled, Service: p.Service, RouterPort: string(p.RouterPort), NASPort: string(p.NASPort), Protocol: p.Protocol,
@@ -323,13 +327,14 @@ func readAccess(ctx context.Context, host string, src accessSource) (*accessRepo
 		return nil
 	})
 
-	r.DDNS = ddnsPart{Records: []ddnsRecord{}, Unverified: true}
+	r.DDNS.Unverified = true
 	call(func() error {
 		recs, err := src.DDNSRecords(ctx)
 		if err != nil {
 			r.DDNS.Error = err.Error()
 			return err
 		}
+		r.DDNS.Records = []ddnsRecord{}
 		for _, d := range recs {
 			r.DDNS.Records = append(r.DDNS.Records, ddnsRecord{
 				Provider: d.Provider, Hostname: d.Hostname, Enabled: d.Enabled, Status: d.Status,
@@ -339,13 +344,13 @@ func readAccess(ctx context.Context, host string, src accessSource) (*accessRepo
 		return nil
 	})
 
-	r.ReverseProxy.Rules = []proxyRule{}
 	call(func() error {
 		rules, err := src.ReverseProxyRules(ctx)
 		if err != nil {
 			r.ReverseProxy.Error = err.Error()
 			return err
 		}
+		r.ReverseProxy.Rules = []proxyRule{}
 		for _, p := range rules {
 			r.ReverseProxy.Rules = append(r.ReverseProxy.Rules, proxyRule{
 				Description:   p.Description,
@@ -388,7 +393,6 @@ func readAccess(ctx context.Context, host string, src accessSource) (*accessRepo
 		return nil
 	})
 
-	r.Addresses.Interfaces = []interfaceAddrs{}
 	call(func() error {
 		es, err := src.Ethernets(ctx)
 		if err != nil {
@@ -508,7 +512,10 @@ func printAccess(out io.Writer, r *accessReport) error {
 	default:
 		line("Router", "not set up in DSM")
 	}
-	if len(rt.PortForwarding) == 0 {
+	switch {
+	case rt.PortForwarding == nil:
+		sub("forwarding", "?")
+	case len(rt.PortForwarding) == 0:
 		sub("forwarding", "none (unverified)")
 	}
 	for _, p := range rt.PortForwarding {
@@ -520,9 +527,12 @@ func printAccess(out io.Writer, r *accessReport) error {
 	}
 	errorsOf(rt.Errors...)
 
-	if len(r.DDNS.Records) == 0 && r.DDNS.Error == "" {
+	switch {
+	case r.DDNS.Records == nil:
+		line("DDNS", "?")
+	case len(r.DDNS.Records) == 0:
 		line("DDNS", "none")
-	} else {
+	default:
 		line("DDNS", "%d (unverified)", len(r.DDNS.Records))
 	}
 	for _, d := range r.DDNS.Records {
@@ -534,9 +544,12 @@ func printAccess(out io.Writer, r *accessReport) error {
 	}
 	errorsOf(r.DDNS.Error)
 
-	if len(r.ReverseProxy.Rules) == 0 && r.ReverseProxy.Error == "" {
+	switch {
+	case r.ReverseProxy.Rules == nil:
+		line("Reverse proxy", "?")
+	case len(r.ReverseProxy.Rules) == 0:
 		line("Reverse proxy", "none")
-	} else {
+	default:
 		line("Reverse proxy", "%d", len(r.ReverseProxy.Rules))
 	}
 	for _, p := range r.ReverseProxy.Rules {
@@ -588,7 +601,11 @@ func printAccess(out io.Writer, r *accessReport) error {
 	}
 	errorsOf(a.Error)
 
-	b.WriteString("Addresses\n")
+	if r.Addresses.Interfaces == nil {
+		line("Addresses", "?")
+	} else {
+		b.WriteString("Addresses\n")
+	}
 	for _, i := range r.Addresses.Interfaces {
 		if i.Status != "connected" {
 			continue
