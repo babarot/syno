@@ -53,6 +53,11 @@ func (f *fakeBackend) Accounts(context.Context) (any, error) {
 	return &accountList{Host: testHost, Users: userSection{Items: []userRow{{Name: "admin", Disabled: true}}}}, f.err
 }
 
+func (f *fakeBackend) Access(context.Context) (any, error) {
+	f.args = nil
+	return &accessReport{Host: testHost, Note: accessNote}, f.err
+}
+
 func (f *fakeBackend) APIList(_ context.Context, filter string) (any, error) {
 	f.args = []any{filter}
 	return &apiList{Host: testHost, APIs: map[string]dsm.APIInfo{"SYNO.Core.Share": {Path: "entry.cgi", MinVersion: 1, MaxVersion: 1, RequestFormat: "JSON"}}}, f.err
@@ -95,7 +100,7 @@ func callTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]
 }
 
 func TestMCPTools(t *testing.T) {
-	base := []string{"syno_accounts", "syno_api_list", "syno_containers", "syno_doctor", "syno_packages", "syno_shares", "syno_status"}
+	base := []string{"syno_access", "syno_accounts", "syno_api_list", "syno_containers", "syno_doctor", "syno_packages", "syno_shares", "syno_status"}
 	for _, allowAPI := range []bool{false, true} {
 		cs := connectMCP(t, &fakeBackend{}, allowAPI)
 		r, err := cs.ListTools(context.Background(), nil)

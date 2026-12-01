@@ -279,6 +279,38 @@ cleanup  event_script   root (script)   yes       bootup
 syno account list --json
 ```
 
+### access
+
+Shows how the NAS can be reached from outside: QuickConnect and the services it exposes, UPnP and the port forwarding DSM set up on the router, DDNS host names, reverse proxy rules, SSH and Telnet, the firewall, auto block, and the addresses of the NAS. An IPv6 address marked `(global)` can be reached from the internet unless the router blocks it.
+
+```console
+$ syno access
+QuickConnect    off
+  ID            mynas
+  relay         on
+  services      mobile_apps, dsm_portal
+  UPnP          on (cloudstation)
+Router          not set up in DSM
+  forwarding    none (unverified)
+DDNS            none
+Reverse proxy   1
+  app           https://app.example.com:443 -> http://localhost:3001
+SSH             on, port 22
+Telnet          off
+Firewall        off (profile default)
+Auto block      on, after 10 failed sign-ins within 5 minutes
+Addresses
+  eth0          192.168.1.10, 2001:db8:1:2::10 (global), fe80::10
+
+The NAS cannot see the router: ports forwarded on it by hand, its firewall for IPv6, and whether the NAS can actually be reached from the internet. Check those on the router, or by connecting from outside.
+```
+
+The provider credentials of DDNS and the custom headers of reverse proxy rules are not shown. DDNS records and port forwarding rules are marked unverified, since their fields have not been checked against a NAS that has them.
+
+```bash
+syno access --json
+```
+
 ### wake
 
 Starts the NAS with a Wake-on-LAN magic packet, broadcast on the local network. No login is needed. `syno login` saves the MAC addresses of the NAS in the profile for this, since they cannot be asked for while the NAS is off; for a profile saved before, the ARP table of this machine or `--mac` is used.
@@ -327,6 +359,7 @@ Runs an MCP server over stdio, so that an AI assistant such as Claude Code can a
 | `syno_packages` | `syno package list --json`, with `outdated` |
 | `syno_shares` | `syno share list --json`, with `recycle` |
 | `syno_accounts` | `syno account list --json` |
+| `syno_access` | `syno access --json` |
 | `syno_api_list` | `syno api --list --json`, with `filter`, under `apis` next to `host` |
 | `syno_api` | `syno api`, under `data` next to `host`; only with `--allow-api` |
 
@@ -393,7 +426,7 @@ Unknown keys are errors, so a typo does not go unnoticed. `--skip` adds to `doct
 - To avoid pinning, connect with a host name that has a valid certificate, for example `syno login --host https://nas.example.com:5001`.
 - `syno login` refuses plain HTTP unless `--allow-http` is given, since the password would be sent in clear text.
 - `syno dashboard` listens on `127.0.0.1` only, and answers only requests for that host and port, which stops pages of other sites from reaching it through DNS rebinding. The URL it prints carries a random token, which the page trades for an `HttpOnly`, `SameSite=Strict` cookie, so a user or program on the machine that has not seen the URL cannot read the page. The page offers no way to call other DSM APIs, and shows no serial numbers.
-- The commands and MCP tools other than `syno api` and `syno_api` return only the fields syno decodes, and leave out those that can hold secrets, such as the script a scheduled task runs. They do return personal data such as user names and email addresses, which `syno mcp` sends to the provider of the AI.
+- The commands and MCP tools other than `syno api` and `syno_api` return only the fields syno decodes, and leave out those that can hold secrets, such as the script a scheduled task runs or the credentials of a DDNS provider. They do return personal data such as user names and email addresses, which `syno mcp` sends to the provider of the AI.
 - `discover` and `api --list` do not verify certificates. They only read `SYNO.API.Info`, which needs no login, and send no credentials.
 
 ## Compatibility

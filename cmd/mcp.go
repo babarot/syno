@@ -72,6 +72,7 @@ type backend interface {
 	Packages(ctx context.Context, outdated bool) (any, error)
 	Shares(ctx context.Context, recycle bool) (any, error)
 	Accounts(ctx context.Context) (any, error)
+	Access(ctx context.Context) (any, error)
 	APIList(ctx context.Context, filter string) (any, error)
 	API(ctx context.Context, api, method string, version int, params url.Values) (any, error)
 }
@@ -165,6 +166,12 @@ func (b *nasBackend) Accounts(ctx context.Context) (any, error) {
 	return out, err
 }
 
+func (b *nasBackend) Access(ctx context.Context) (any, error) {
+	var out any
+	err := b.do(ctx, func(c *dsm.Client) (err error) { out, err = readAccess(ctx, c.Base, c); return })
+	return out, err
+}
+
 func (*nasBackend) APIList(ctx context.Context, filter string) (any, error) {
 	return listAPIs(ctx, "", filter)
 }
@@ -211,7 +218,7 @@ func mcpInstructions(allowAPI bool) string {
 		other = "For anything else, find an API with syno_api_list and call it with syno_api. DSM does not list methods, so try list, get or info, and another when DSM answers that the method does not exist (code 103). Ask only for what the question needs: the answers can hold secrets."
 	}
 	return `These tools read a Synology NAS and never change it.
-Start with syno_doctor for whether the NAS is healthy, syno_status for space, disks and load, syno_shares for which shared folders use the space, syno_containers and syno_packages for those, syno_accounts for the users, administrators and scheduled tasks. ` + other + `
+Start with syno_doctor for whether the NAS is healthy, syno_status for space, disks and load, syno_shares for which shared folders use the space, syno_containers and syno_packages for those, syno_accounts for the users, administrators and scheduled tasks, syno_access for how the NAS can be reached from outside. ` + other + `
 Each call uses the current profile unless the server was started with one, and the user can switch it between calls: the host in each answer tells which NAS answered.
 When a tool answers that syno login is needed or that a certificate is not trusted, do not work around it: ask the user to run the command it names in a terminal, since it asks for a password and confirmations.`
 }
@@ -273,6 +280,16 @@ func newMCPServer(b backend, allowAPI bool) *mcp.Server {
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
 		out, err := b.Accounts(ctx)
+		return nil, out, err
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "syno_access",
+		Description: "Show how the Synology NAS can be reached from outside: QuickConnect (ID, relay, the services it exposes, and whether it forwards ports on the router through UPnP), the router set up in DSM and the ports DSM forwards on it, DDNS host names, reverse proxy rules, SSH and Telnet, the firewall, auto block of failed sign-ins, and the addresses of the NAS, with scope global for an IPv6 address the internet can reach unless the router blocks it. " +
+			"The NAS cannot see the router: ports forwarded on it by hand, its IPv6 firewall, and whether the NAS is actually reachable; say so and ask the user to check the router or connect from outside. Parts marked unverified have not been checked against a NAS with entries in them. A part DSM does not answer has an error in its place.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
+		out, err := b.Access(ctx)
 		return nil, out, err
 	})
 

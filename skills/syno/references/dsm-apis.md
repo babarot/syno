@@ -18,7 +18,6 @@ Ask the user before calling any of them (see SKILL.md), and pick only the fields
 | Fan mode | `SYNO.Core.Hardware.FanSpeed` | `get` | |
 | Services and whether they run | `SYNO.Core.Service` | `get` | |
 | SMB settings | `SYNO.Core.FileServ.SMB` | `get` | |
-| Auto block of failed logins | `SYNO.Core.Security.AutoBlock` | `get` | |
 
 ## Do not call
 
@@ -26,5 +25,5 @@ These return secrets, or exist to hold them. Answer without them, or tell the us
 
 - `SYNO.Docker.Container`: returns the environment variables of containers. Use `syno container list`.
 - Notification settings (`SYNO.Core.Notification.*`): mail and SMS credentials.
-- DDNS settings (`SYNO.Core.DDNS.*`): provider credentials.
+- DDNS settings (`SYNO.Core.DDNS.*`): provider credentials. Use `syno access` for the host names.
 - Backup destinations (`SYNO.Backup.Repository*`, `SYNO.Backup.Storage.*`): credentials of the destinations.

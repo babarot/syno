@@ -31,6 +31,7 @@ func NewRootCmd() *cobra.Command {
 		newPackageCmd(),
 		newShareCmd(),
 		newAccountCmd(),
+		newAccessCmd(),
 		newWakeCmd(),
 	)
 
