@@ -24,6 +24,17 @@ type fakeSource struct {
 	store   []dsm.StorePackage
 	err     error
 	stHits  int
+
+	rules     []dsm.SecurityRule
+	rulesErr  error
+	checklist string
+	groups    map[string]int // enabled checks per checklist
+	mail      bool
+	push      bool
+	devices   int
+	hooks     int
+	notifyErr error
+	ups       *dsm.UPS
 }
 
 func (f *fakeSource) SystemInfo(context.Context) (*dsm.SystemInfo, error) { return f.sys, f.err }
@@ -54,6 +65,63 @@ func (f *fakeSource) Containers(context.Context) ([]dsm.Container, error) {
 		return nil, f.ctrsErr
 	}
 	return f.ctrs, f.err
+}
+
+func (f *fakeSource) SecurityRules(context.Context) ([]dsm.SecurityRule, error) {
+	if f.rulesErr != nil {
+		return nil, f.rulesErr
+	}
+	if f.rules == nil {
+		return []dsm.SecurityRule{{ID: "ruleDB.User.Availability.disable_admin", Severity: "risk", Status: "pass"}}, f.err
+	}
+	return f.rules, f.err
+}
+func (f *fakeSource) SecurityChecklist(context.Context) (string, error) {
+	if f.checklist == "" {
+		return "home", f.err
+	}
+	return f.checklist, f.err
+}
+func (f *fakeSource) SecurityChecklistRules(_ context.Context, group string) ([]dsm.SecurityChecklistRule, error) {
+	n := 31
+	if v, ok := f.groups[group]; ok {
+		n = v
+	}
+	rules := make([]dsm.SecurityChecklistRule, 48)
+	for i := range n {
+		rules[i].Enabled = true
+	}
+	return rules, f.err
+}
+func (f *fakeSource) MailNotification(context.Context) (bool, error) {
+	return f.mail, cmpErr(f.notifyErr, f.err)
+}
+func (f *fakeSource) PushNotification(context.Context) (bool, int, error) {
+	if f.notifyErr == nil && !f.mail && !f.push && f.hooks == 0 && f.devices == 0 {
+		return true, 1, f.err // healthy by default
+	}
+	return f.push, f.devices, cmpErr(f.notifyErr, f.err)
+}
+func (f *fakeSource) WebhookNotification(context.Context) (int, error) {
+	return f.hooks, cmpErr(f.notifyErr, f.err)
+}
+func (f *fakeSource) SMSNotification(context.Context) (bool, int, error) {
+	return false, 0, cmpErr(f.notifyErr, f.err)
+}
+func (f *fakeSource) UPS(context.Context) (*dsm.UPS, error) {
+	if f.ups == nil {
+		return &dsm.UPS{Mode: "SLAVE", Status: "usb_ups_status_unknown"}, f.err
+	}
+	return f.ups, f.err
+}
+
+func cmpErr(errs ...error) error {
+	for _, e := range errs {
+		if e != nil {
+			return e
+		}
+	}
+	return nil
 }
 
 func healthyScan() *dsm.SecurityScan {
@@ -296,7 +364,7 @@ func TestDSMUpdate(t *testing.T) {
 }
 
 func TestSecurityAdvisor(t *testing.T) {
-	if r := runSource(&fakeSource{})["security-advisor"]; r.Level != OK || r.Summary != "no findings, last scan 3 days ago" {
+	if r := runSource(&fakeSource{})["security-advisor"]; r.Level != OK || r.Summary != "no findings in 31 checks (home checklist), last scan 3 days ago" {
 		t.Errorf("healthy: got %s %q", r.Level, r.Summary)
 	}
 
@@ -313,6 +381,75 @@ func TestSecurityAdvisor(t *testing.T) {
 	scan.LastScanTime = dsm.Num(now.Add(-40 * 24 * time.Hour).Unix())
 	if r := runSource(&fakeSource{scan: scan})["security-advisor"]; r.Level != Warn || r.Summary != "last scan was 40 days ago" {
 		t.Errorf("old scan: got %s %q", r.Level, r.Summary)
+	}
+
+	// A failed check is named.
+	src := &fakeSource{rules: []dsm.SecurityRule{
+		{ID: "ruleDB.User.Availability.disable_admin", Severity: "risk", Status: "fail"},
+		{ID: "ruleDB.Network.ssh_port", Severity: "warning", Status: "pass"},
+	}}
+	if r := runSource(src)["security-advisor"]; r.Level != Fail || r.Summary != "ruleDB.User.Availability.disable_admin: fail (risk)" {
+		t.Errorf("failed rule: got %s %q", r.Level, r.Summary)
+	}
+
+	// Categories still count when no rule is named.
+	scan = healthyScan()
+	item = scan.Items["network"]
+	item.FailSeverity = "risk"
+	item.Fail = map[string]int{"risk": 1}
+	scan.Items["network"] = item
+	if r := runSource(&fakeSource{scan: scan, rulesErr: errors.New("code 1300")})["security-advisor"]; r.Level != Fail || r.Summary != "network: 1 risk" {
+		t.Errorf("rules unreadable: got %s %q", r.Level, r.Summary)
+	}
+
+	// A custom checklist that checks little is a warning.
+	src = &fakeSource{checklist: "custom", groups: map[string]int{"custom": 2, "home": 31}}
+	if r := runSource(src)["security-advisor"]; r.Level != Warn || !strings.Contains(r.Summary, "the custom checklist enables 2 checks, the home checklist 31") {
+		t.Errorf("thin checklist: got %s %q", r.Level, r.Summary)
+	}
+	src = &fakeSource{checklist: "custom", groups: map[string]int{"custom": 20, "home": 31}}
+	if r := runSource(src)["security-advisor"]; r.Level != OK {
+		t.Errorf("custom checklist with enough checks: got %s %q", r.Level, r.Summary)
+	}
+}
+
+func TestNotifications(t *testing.T) {
+	tests := []struct {
+		name  string
+		src   *fakeSource
+		level Level
+	}{
+		{"push", &fakeSource{}, OK},
+		{"mail", &fakeSource{mail: true}, OK},
+		{"push on without devices", &fakeSource{push: true, devices: 0, hooks: 0}, Warn},
+		{"devices with push off", &fakeSource{push: false, devices: 2}, Warn},
+		{"webhook", &fakeSource{hooks: 1}, OK},
+		{"unreadable", &fakeSource{notifyErr: errors.New("permission denied")}, Unknown},
+	}
+	for _, tt := range tests {
+		if r := runSource(tt.src)["notifications"]; r.Level != tt.level {
+			t.Errorf("%s: got %s (%s), want %s", tt.name, r.Level, r.Summary, tt.level)
+		}
+	}
+}
+
+func TestUPS(t *testing.T) {
+	tests := []struct {
+		name  string
+		ups   *dsm.UPS
+		level Level
+	}{
+		{"not used", &dsm.UPS{Enabled: false, Status: "usb_ups_status_unknown"}, OK},
+		{"usb not connected", &dsm.UPS{Enabled: true, Mode: "SLAVE", Status: "usb_ups_status_unknown"}, Warn},
+		{"on battery", &dsm.UPS{Enabled: true, Mode: "SLAVE", USBConnected: true, Status: "usb_ups_status_onbattery", Charge: 80}, Warn},
+		{"online", &dsm.UPS{Enabled: true, Mode: "SLAVE", USBConnected: true, Status: "usb_ups_status_online", Charge: 100}, OK},
+		{"low charge", &dsm.UPS{Enabled: true, Mode: "SLAVE", USBConnected: true, Status: "usb_ups_status_online", Charge: 30}, Warn},
+		{"unknown status", &dsm.UPS{Enabled: true, Mode: "SLAVE", USBConnected: true, Status: "usb_ups_status_strange"}, Unknown},
+	}
+	for _, tt := range tests {
+		if r := runSource(&fakeSource{ups: tt.ups})["ups"]; r.Level != tt.level {
+			t.Errorf("%s: got %s (%s), want %s", tt.name, r.Level, r.Summary, tt.level)
+		}
 	}
 }
 

@@ -54,9 +54,30 @@ func checkSecurityAdvisor(ctx context.Context, env *Env) (Result, error) {
 	}
 	var f findings
 
+	// The result of each check names what failed. When it cannot be read,
+	// or names nothing, the counts per category still count, so that the
+	// two disagreeing never hides a finding.
+	named := 0
+	rules, rulesErr := env.Source.SecurityRules(ctx)
+	if rulesErr == nil {
+		sort.Slice(rules, func(i, j int) bool { return rules[i].ID < rules[j].ID })
+		for _, r := range rules {
+			if r.Status == "pass" {
+				continue
+			}
+			level, ok := securityLevels[r.Severity]
+			if !ok {
+				level = Warn
+			}
+			f.add(level, "%s: %s (%s)", r.ID, r.Status, r.Severity)
+			named++
+		}
+	}
 	categories := make([]string, 0, len(scan.Items))
-	for name := range scan.Items {
-		categories = append(categories, name)
+	if named == 0 {
+		for name := range scan.Items {
+			categories = append(categories, name)
+		}
 	}
 	sort.Strings(categories)
 	for _, name := range categories {
@@ -75,6 +96,17 @@ func checkSecurityAdvisor(ctx context.Context, env *Env) (Result, error) {
 		}
 	}
 
+	scope, unread := securityScope(ctx, env, &f)
+	for _, u := range unread {
+		// A failed check outranks not knowing the checklist, so that an
+		// unknown does not hide a failure.
+		if f.level == Fail {
+			f.add(Warn, "%s", u)
+		} else {
+			f.add(Unknown, "%s", u)
+		}
+	}
+
 	last := int64(scan.LastScanTime)
 	if last == 0 {
 		f.add(Warn, "Security Advisor has never run")
@@ -84,7 +116,127 @@ func checkSecurityAdvisor(ctx context.Context, env *Env) (Result, error) {
 	if age > env.Thresholds.SecurityScanAgeWarn {
 		f.add(Warn, "last scan was %s ago", days(age))
 	}
-	return f.result(fmt.Sprintf("no findings, last scan %s ago", days(age))), nil
+	return f.result(fmt.Sprintf("no findings in %s, last scan %s ago", scope, days(age))), nil
+}
+
+// securityScope tells how much the checklist Security Advisor scans with
+// covers, and warns when it enables fewer than half the checks of DSM's
+// home checklist: "no findings" means little when almost nothing is
+// checked. It returns a phrase like "31 checks (home checklist)", and what
+// could not be read.
+func securityScope(ctx context.Context, env *Env, f *findings) (string, []string) {
+	group, err := env.Source.SecurityChecklist(ctx)
+	if err != nil {
+		return "the checks run", []string{fmt.Sprintf("the checklist could not be read: %v", err)}
+	}
+	enabled := func(g string) (int, error) {
+		rules, err := env.Source.SecurityChecklistRules(ctx, g)
+		if err != nil {
+			return 0, err
+		}
+		n := 0
+		for _, r := range rules {
+			if r.Enabled {
+				n++
+			}
+		}
+		return n, nil
+	}
+	n, err := enabled(group)
+	if err != nil {
+		return "the checks run", []string{fmt.Sprintf("the %s checklist could not be read: %v", group, err)}
+	}
+	scope := fmt.Sprintf("%s (%s checklist)", plural(n, "check"), group)
+	if group == "home" || group == "company" {
+		return scope, nil
+	}
+	home, err := enabled("home")
+	if err != nil {
+		return scope, []string{fmt.Sprintf("the home checklist could not be read to compare: %v", err)}
+	}
+	if 2*n < home {
+		f.add(Warn, "the %s checklist enables %s, the home checklist %d: choose a fuller checklist in Security Advisor", group, plural(n, "check"), home)
+	}
+	return scope, nil
+}
+
+// upsOnline and upsOnBattery are the parts of the UPS status that tell
+// line power from battery. Only "usb_ups_status_unknown", with no UPS
+// connected, has been seen; these are the words DSM is expected to use.
+var (
+	upsOnline    = []string{"online", "_ol"}
+	upsOnBattery = []string{"battery", "_ob", "_lb"}
+)
+
+func checkUPS(ctx context.Context, env *Env) (Result, error) {
+	u, err := env.Source.UPS(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	if !u.Enabled {
+		return Result{Level: OK, Summary: "no UPS is used"}, nil
+	}
+	var f findings
+	status := strings.ToLower(u.Status)
+	switch {
+	case u.Mode == "SLAVE" && !u.USBConnected && strings.HasPrefix(status, "usb_"):
+		f.add(Warn, "UPS support is on but no USB UPS is connected")
+	case containsAny(status, upsOnBattery):
+		f.add(Warn, "the NAS runs on the UPS battery (%d%% charge, %d s left)", u.Charge, u.Runtime)
+	case containsAny(status, upsOnline):
+		if u.Charge > 0 && u.Charge < 50 {
+			f.add(Warn, "the UPS battery is at %d%%", u.Charge)
+		}
+	default:
+		f.add(Unknown, "UPS status %q is not one syno knows (unverified)", u.Status)
+	}
+	return f.result(fmt.Sprintf("on line power, battery %d%%", u.Charge)), nil
+}
+
+func containsAny(s string, parts []string) bool {
+	for _, p := range parts {
+		if strings.Contains(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// channel is one way DSM can deliver a notification.
+type channel struct {
+	name string
+	// ready is whether it is on and has somewhere to deliver to.
+	ready bool
+	err   error
+}
+
+func checkNotifications(ctx context.Context, env *Env) (Result, error) {
+	var chs []channel
+	mail, err := env.Source.MailNotification(ctx)
+	chs = append(chs, channel{"mail", mail, err})
+	push, devices, err := env.Source.PushNotification(ctx)
+	chs = append(chs, channel{"push", push && devices > 0, err})
+	hooks, err := env.Source.WebhookNotification(ctx)
+	chs = append(chs, channel{"webhook", hooks > 0, err})
+	sms, numbers, err := env.Source.SMSNotification(ctx)
+	chs = append(chs, channel{"SMS", sms && numbers > 0, err})
+
+	var ready, unread []string
+	for _, c := range chs {
+		switch {
+		case c.err != nil:
+			unread = append(unread, c.name)
+		case c.ready:
+			ready = append(ready, c.name)
+		}
+	}
+	if len(ready) > 0 {
+		return Result{Level: OK, Summary: "a destination is set for " + strings.Join(ready, ", ")}, nil
+	}
+	if len(unread) > 0 {
+		return Result{Level: Unknown, Summary: "no destination found, and " + strings.Join(unread, ", ") + " could not be read"}, nil
+	}
+	return Result{Level: Warn, Summary: "DSM has nowhere to send notifications: set up mail, push, a webhook or SMS in Control Panel > Notification"}, nil
 }
 
 func checkCertificates(ctx context.Context, env *Env) (Result, error) {

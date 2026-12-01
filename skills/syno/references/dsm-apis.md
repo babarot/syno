@@ -12,7 +12,6 @@ Ask the user before calling any of them (see SKILL.md), and pick only the fields
 | Hyper Backup tasks | `SYNO.Backup.Task` | `list` | Needs `-v 1`; the latest version answers code 103. |
 | Network settings: gateway, DNS | `SYNO.Core.Network` | `get` | |
 | Network interfaces | `SYNO.Core.Network.Interface` | `list` | |
-| UPS | `SYNO.Core.ExternalDevice.UPS` | `get` | Charge and runtime when a UPS is connected. |
 | Load averages and per-device usage | `SYNO.Core.System.Utilization` | `get` | More detail than `syno status`. |
 | Fan mode | `SYNO.Core.Hardware.FanSpeed` | `get` | |
 | Services and whether they run | `SYNO.Core.Service` | `get` | |
@@ -23,6 +22,6 @@ Ask the user before calling any of them (see SKILL.md), and pick only the fields
 These return secrets, or exist to hold them. Answer without them, or tell the user where to look in DSM.
 
 - `SYNO.Docker.Container`: returns the environment variables of containers. Use `syno container list`.
-- Notification settings (`SYNO.Core.Notification.*`): mail and SMS credentials.
+- Notification settings (`SYNO.Core.Notification.*`): mail and SMS credentials. `syno doctor` (check `notifications`) tells whether a destination is set.
 - DDNS settings (`SYNO.Core.DDNS.*`): provider credentials. Use `syno access` for the host names.
 - Backup destinations (`SYNO.Backup.Repository*`, `SYNO.Backup.Storage.*`): credentials of the destinations.
