@@ -252,6 +252,33 @@ homes    /volume1   120.0 GB   -
 syno share list --json
 ```
 
+### account
+
+Lists who can sign in and what runs on the NAS: the local users with whether each is disabled, an administrator and using 2FA, who DSM requires to use 2FA, and the tasks of Task Scheduler with the user each runs as and when it runs next. A task that runs a user-defined script as root shows `(script)` after `root`.
+
+```console
+$ syno account list
+USERS
+NAME      STATUS     ADMIN   2FA   EMAIL
+admin     disabled   yes     no    -
+alice     active     yes     yes   alice@example.com
+guest     disabled   no      no    -
+
+ADMINISTRATORS  admin, alice
+2FA REQUIRED    none
+
+TASKS
+NAME     TYPE           RUN AS          ENABLED   NEXT RUN
+backup   script         root (script)   yes       2026-12-02 03:00
+cleanup  event_script   root (script)   yes       bootup
+```
+
+`--json` adds the schedule, the triggering event and the mail notification of each task. The script a task runs is not shown, since it can hold secrets; open the task in DSM to read it. Users of a directory such as LDAP are not listed. A part that DSM does not answer is reported as an error in its place, and the rest is still shown.
+
+```bash
+syno account list --json
+```
+
 ### wake
 
 Starts the NAS with a Wake-on-LAN magic packet, broadcast on the local network. No login is needed. `syno login` saves the MAC addresses of the NAS in the profile for this, since they cannot be asked for while the NAS is off; for a profile saved before, the ARP table of this machine or `--mac` is used.
@@ -299,10 +326,11 @@ Runs an MCP server over stdio, so that an AI assistant such as Claude Code can a
 | `syno_containers` | `syno container list --json`, with `running`, `project` and `usage` |
 | `syno_packages` | `syno package list --json`, with `outdated` |
 | `syno_shares` | `syno share list --json`, with `recycle` |
+| `syno_accounts` | `syno account list --json` |
 | `syno_api_list` | `syno api --list --json`, with `filter`, under `apis` next to `host` |
 | `syno_api` | `syno api`, under `data` next to `host`; only with `--allow-api` |
 
-`syno_api` lets the assistant answer what the other tools do not cover, such as users or backups, and is off unless the server is started with `--allow-api`. Even DSM methods that only read can return secrets, such as the environment variables of containers or the passwords in notification, DDNS and backup settings, and what a tool returns is sent to the provider of the AI. Turn it on only if you accept that. `syno_api` then calls only the methods whose name says they read (`list`, `get`, `info`, `load_info`, `query`, `status`, and ones starting with `get_`, `list_` or `load_`), which lowers the chance of changing the NAS without ruling it out.
+`syno_api` lets the assistant answer what the other tools do not cover, such as backups or logs, and is off unless the server is started with `--allow-api`. Even DSM methods that only read can return secrets, such as the environment variables of containers or the passwords in notification, DDNS and backup settings, and what a tool returns is sent to the provider of the AI. Turn it on only if you accept that. `syno_api` then calls only the methods whose name says they read (`list`, `get`, `info`, `load_info`, `query`, `status`, and ones starting with `get_`, `list_` or `load_`), which lowers the chance of changing the NAS without ruling it out.
 
 Each tool call uses the profile given by `--profile` or `SYNO_PROFILE`, or else the current profile at the time of the call, and every answer has the `host` it came from. The server starts without a profile too; its tools then answer that `syno login` is needed, and work once you have logged in. Register one server per NAS:
 
@@ -365,6 +393,7 @@ Unknown keys are errors, so a typo does not go unnoticed. `--skip` adds to `doct
 - To avoid pinning, connect with a host name that has a valid certificate, for example `syno login --host https://nas.example.com:5001`.
 - `syno login` refuses plain HTTP unless `--allow-http` is given, since the password would be sent in clear text.
 - `syno dashboard` listens on `127.0.0.1` only, and answers only requests for that host and port, which stops pages of other sites from reaching it through DNS rebinding. The URL it prints carries a random token, which the page trades for an `HttpOnly`, `SameSite=Strict` cookie, so a user or program on the machine that has not seen the URL cannot read the page. The page offers no way to call other DSM APIs, and shows no serial numbers.
+- The commands and MCP tools other than `syno api` and `syno_api` return only the fields syno decodes, and leave out those that can hold secrets, such as the script a scheduled task runs. They do return personal data such as user names and email addresses, which `syno mcp` sends to the provider of the AI.
 - `discover` and `api --list` do not verify certificates. They only read `SYNO.API.Info`, which needs no login, and send no credentials.
 
 ## Compatibility
