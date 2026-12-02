@@ -359,6 +359,29 @@ The lines hold text anyone can type at a sign-in page, and an AI agent may read 
 syno log --json
 ```
 
+### notification
+
+Shows what DSM's notification center has told, as text, the newest first: low space, DSM and package updates, drives detected or replaced, scrubbing, containers that stopped unexpectedly and the like.
+
+```console
+$ syno notification --limit 4
+30 notifications kept, the oldest from 2026-09-19 15:11:59
+
+TIME                  LEVEL   CATEGORY            MESSAGE
+2026-11-29 01:42:40   info    System              DSM update is ready to be installed on nas.
+2026-11-27 23:21:17   info    Package Center      OAuth Service has been updated automatically.
+2026-11-21 02:28:39   error   Container Manager   Container web-1 stopped unexpectedly. Go to Container Manager for more information
+2026-10-26 11:35:38   warn    Storage             Volume 1 on nas is running out of available capacity.
+```
+
+DSM keeps only its latest notifications (30 on DSM 7.2.2), so the output says how many there are and when the oldest is from. `--level warn` shows warnings and errors, and `--since` and `--until` take the same forms as in `syno log`.
+
+A notification can carry text that someone other than DSM or the NAS's administrators chose, such as a script's message. A value is shown only when its placeholder is of a kind DSM fills itself (dates, sizes, IDs, versions, addresses, names the administrators give) and the value has that kind's shape; others are shown as `[X]`, a user name that is not a local user as `unknown-user`, and a notification without a known template as `(unrendered notification)`, in the command as in `syno_notifications`. This keeps out text typed by outsiders and the messages of programs that notify under their own keys; a program on the NAS that deliberately uses one of DSM's keys can still put a short line where a name goes. `--raw` shows everything as DSM wrote it; run it yourself rather than through an agent.
+
+```bash
+syno notification --json
+```
+
 ### wake
 
 Starts the NAS with a Wake-on-LAN magic packet, broadcast on the local network. No login is needed. `syno login` saves the MAC addresses of the NAS in the profile for this, since they cannot be asked for while the NAS is off; for a profile saved before, the ARP table of this machine or `--mac` is used.
@@ -408,6 +431,7 @@ Runs an MCP server over stdio, so that an AI assistant such as Claude Code can a
 | `syno_shares` | `syno share list --json`, with `recycle` |
 | `syno_accounts` | `syno account list --json` |
 | `syno_access` | `syno access --json` |
+| `syno_notifications` | `syno notification --json`, with `since`, `until`, `level` and `limit` (default 100); always masks |
 | `syno_logs` | `syno log --json`, with `type`, `since`, `until`, `keyword`, `kinds` and `limit` (default 100); always hides unknown user names |
 | `syno_api_list` | `syno api --list --json`, with `filter`, under `apis` next to `host` |
 | `syno_api` | `syno api`, under `data` next to `host`; only with `--allow-api` |
