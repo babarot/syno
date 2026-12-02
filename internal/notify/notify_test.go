@@ -20,12 +20,16 @@ var tables = map[string]Table{
 	"ContainerManager": {
 		"docker_container_unexpected_exit": {Title: "Container Manager", Msg: "Container %1% stopped unexpectedly."},
 	},
+	"HyperBackup": {
+		"BackupTaskFinishedSingleVersion": {Title: "Hyper Backup", Msg: "%TASK_TYPE% - %TASK_NAME% successful on %HOSTNAME%"},
+		"RestoreDone":                     {Title: "Hyper Backup", Msg: "Restored %RESTORE_DATA% from %TASK_NAME%"},
+	},
 	"ThirdParty": {
 		"thing_done": {Title: "Thing", Msg: "Done on %HOSTNAME% by %NAME%."},
 	},
 }
 
-var order = []string{"dsm", "ContainerManager", "ThirdParty"}
+var order = []string{"dsm", "ContainerManager", "HyperBackup", "ThirdParty"}
 
 type localUsers map[string]bool
 
@@ -58,6 +62,9 @@ func TestRender(t *testing.T) {
 		{"DSMAutoUpdateReady", `{"%NEW_VERSION%":"DSM 7.2.2-72806 Update 11","%COUNTDOWN_MINUTE%":"10"}`,
 			"DSM 7.2.2-72806 Update 11 will be installed in 10 minutes. Click here to cancel."},
 		{"docker_container_unexpected_exit", `{"%1%":"web-1"}`, "Container web-1 stopped unexpectedly."},
+		{"BackupTaskFinishedSingleVersion", `{"%TASK_TYPE%":"Local Copy","%TASK_NAME%":"Local Copy 1","%HOSTNAME%":"nas","%HOST_SN%":"x"}`,
+			"Local Copy - Local Copy 1 successful on nas"},
+		{"RestoreDone", `{"%RESTORE_DATA%":"homes","%TASK_NAME%":"Daily"}`, "Restored [X] from Daily"},
 		// A placeholder without a value.
 		{"DataVolumeLowCapacity", `{"%VOLUME_ID%":"1"}`, "Volume 1 on [X] is running out of available capacity."},
 	}

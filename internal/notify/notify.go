@@ -84,6 +84,9 @@ var verified = map[string]map[string]bool{
 	"dsm": {},
 	// %1% and %NAME% are the names of containers, images and projects.
 	"ContainerManager": set("1", "NAME", "IMAGE", "CONTAINERS_COUNT", "DDSM"),
+	// The task, its type and where it backs up to, all set by an
+	// administrator. %RESTORE_DATA% is left out: its shape is not known.
+	"HyperBackup": set("TASK_TYPE", "TASK_NAME", "TARGET_ID", "SHARE_NAME", "REPO_PATH"),
 }
 
 // users holds the placeholders whose value is a user name, shown only when
