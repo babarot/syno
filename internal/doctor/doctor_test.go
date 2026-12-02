@@ -723,8 +723,9 @@ func backupTask(id int, name string) dsm.BackupTask {
 
 func TestBackup(t *testing.T) {
 	ok := map[int]string{1: now.Local().Add(-time.Hour).Format("2006/01/02 15:04:05")}
+	nas := &dsm.SystemInfo{Time: now.Local().Format("2006-01-02 15:04:05")}
 	run := func(task dsm.BackupTask, success map[int]string) Result {
-		return runSource(&fakeSource{backups: []dsm.BackupTask{task}, success: success})["backup"]
+		return runSource(&fakeSource{sys: nas, backups: []dsm.BackupTask{task}, success: success})["backup"]
 	}
 
 	if r := run(backupTask(1, "daily"), ok); r.Level != OK || !strings.Contains(r.Summary, "daily last succeeded 1 hour ago") {
@@ -769,10 +770,62 @@ func TestBackup(t *testing.T) {
 		}
 	}
 
-	if r := runSource(&fakeSource{backups: []dsm.BackupTask{backupTask(1, "daily")}, statusErr: errors.New("timeout")})["backup"]; r.Level != Unknown {
+	if r := runSource(&fakeSource{sys: nas, backups: []dsm.BackupTask{backupTask(1, "daily")}, statusErr: errors.New("timeout")})["backup"]; r.Level != Unknown {
 		t.Errorf("status unreadable: got %s %q", r.Level, r.Summary)
 	}
 	if r := run(func() dsm.BackupTask { b := backupTask(1, "daily"); b.State = new("error_detect"); return b }(), ok); !strings.Contains(r.Summary+strings.Join(r.Details, " "), "error_detect (unverified") {
 		t.Errorf("error_detect is not shown: %q %v", r.Summary, r.Details)
+	}
+
+	// A failure is not hidden by something unknown, in one task or across
+	// tasks.
+	failed := backupTask(1, "a")
+	failed.LastResult = new("failed")
+	if r := runSource(&fakeSource{sys: nas, backups: []dsm.BackupTask{failed}, statusErr: errors.New("offline")})["backup"]; r.Level != Fail {
+		t.Errorf("failure and unknown: got %s %q", r.Level, r.Summary)
+	}
+	odd := backupTask(2, "b")
+	odd.State = new("strange")
+	if r := runSource(&fakeSource{sys: nas, backups: []dsm.BackupTask{failed, odd}, success: map[int]string{1: ok[1], 2: ok[1]}})["backup"]; r.Level != Fail {
+		t.Errorf("failure in one task, unknown in another: got %s %q", r.Level, r.Summary)
+	}
+
+	// The NAS's times are read in its own time zone: a NAS 9 hours ahead
+	// whose next run, in its time, has passed.
+	tokyo := time.FixedZone("NAS", 9*3600)
+	late := backupTask(1, "daily")
+	late.NextRun = new(now.In(tokyo).Add(-3 * time.Hour).Format("2006/01/02 15:04"))
+	ahead := &dsm.SystemInfo{Time: now.In(tokyo).Format("2006-01-02 15:04:05")}
+	src := &fakeSource{sys: ahead, backups: []dsm.BackupTask{late}, success: map[int]string{1: now.In(tokyo).Add(-time.Hour).Format("2006/01/02 15:04:05")}}
+	if r := runSource(src)["backup"]; r.Level != Warn || !strings.Contains(r.Summary, "has passed") {
+		t.Errorf("NAS ahead, missed run: got %s %q", r.Level, r.Summary)
+	}
+
+	// Without the NAS's time, times are not judged.
+	if r := runSource(&fakeSource{backups: []dsm.BackupTask{backupTask(1, "daily")}, success: ok})["backup"]; r.Level != Unknown {
+		t.Errorf("no NAS time: got %s %q", r.Level, r.Summary)
+	}
+
+	// While a backup runs, a next run in the past is not a missed run.
+	busy := backupTask(1, "daily")
+	busy.Status = new("backup")
+	busy.NextRun = new(now.Local().Add(-time.Hour).Format("2006/01/02 15:04"))
+	if r := run(busy, ok); r.Level != OK {
+		t.Errorf("running: got %s %q", r.Level, r.Summary)
+	}
+}
+
+func TestSeverityFailOutranksUnknown(t *testing.T) {
+	var f findings
+	f.add(Fail, "a")
+	f.add(Unknown, "b")
+	if f.level != Fail {
+		t.Errorf("got %s", f.level)
+	}
+	var g findings
+	g.add(Unknown, "b")
+	g.add(Warn, "c")
+	if g.level != Unknown {
+		t.Errorf("got %s", g.level)
 	}
 }

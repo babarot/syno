@@ -269,10 +269,25 @@ func (f *findings) add(l Level, format string, args ...any) {
 	if l == OK {
 		return
 	}
-	if l > f.level {
+	if severity(l) > severity(f.level) {
 		f.level = l
 	}
 	f.issues = append(f.issues, fmt.Sprintf(format, args...))
+}
+
+// severity orders levels for combining findings: a failure outranks not
+// knowing, as in ExitCode, so that an unknown never hides a failure.
+func severity(l Level) int {
+	switch l {
+	case Warn:
+		return 1
+	case Unknown:
+		return 2
+	case Fail:
+		return 3
+	default:
+		return 0
+	}
 }
 
 // result reports a single issue inline and several as details.

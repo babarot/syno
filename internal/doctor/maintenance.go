@@ -103,13 +103,7 @@ func checkSecurityAdvisor(ctx context.Context, env *Env) (Result, error) {
 
 	scope, scopeUnread := securityScope(ctx, env, &f)
 	for _, u := range append(unread, scopeUnread...) {
-		// A failed check outranks not knowing the checklist, so that an
-		// unknown does not hide a failure.
-		if f.level == Fail {
-			f.add(Warn, "%s", u)
-		} else {
-			f.add(Unknown, "%s", u)
-		}
+		f.add(Unknown, "%s", u)
 	}
 
 	last := int64(scan.LastScanTime)
@@ -420,8 +414,14 @@ func checkBackup(ctx context.Context, env *Env) (Result, error) {
 	}
 	var f findings
 	var oks []string
+	// The times DSM gives are in the NAS's time zone, which can differ
+	// from this machine's.
+	loc, locErr := nasZone(ctx, env)
+	if locErr != nil {
+		f.add(Unknown, "the NAS's time could not be read, so times are not judged: %v", locErr)
+	}
 	for _, t := range tasks {
-		ok := checkBackupTask(ctx, env, t, &f)
+		ok := checkBackupTask(ctx, env, t, loc, &f)
 		if ok != "" {
 			oks = append(oks, ok)
 		}
@@ -431,7 +431,7 @@ func checkBackup(ctx context.Context, env *Env) (Result, error) {
 
 // checkBackupTask adds what is wrong with one task to f, and returns a
 // phrase for the ok summary when nothing is.
-func checkBackupTask(ctx context.Context, env *Env, t dsm.BackupTask, f *findings) string {
+func checkBackupTask(ctx context.Context, env *Env, t dsm.BackupTask, loc *time.Location, f *findings) string {
 	before := len(f.issues)
 	add := func(l Level, format string, args ...any) {
 		f.add(l, "%s: %s", t.Name, fmt.Sprintf(format, args...))
@@ -476,8 +476,9 @@ func checkBackupTask(ctx context.Context, env *Env, t dsm.BackupTask, f *finding
 		add(Unknown, "when it last succeeded could not be read: %v", err)
 	case st.LastSuccess == "":
 		add(Unknown, "Hyper Backup does not say when it last succeeded (it may never have)")
+	case loc == nil:
 	default:
-		lastSuccess, err = time.ParseInLocation(backupTimeLayout, st.LastSuccess, time.Local)
+		lastSuccess, err = time.ParseInLocation(backupTimeLayout, st.LastSuccess, loc)
 		if err != nil {
 			add(Unknown, "the last success time %q cannot be read", st.LastSuccess)
 		} else if age := env.Now.Sub(lastSuccess); age > env.Thresholds.BackupAgeWarn {
@@ -485,12 +486,20 @@ func checkBackupTask(ctx context.Context, env *Env, t dsm.BackupTask, f *finding
 		}
 	}
 
-	if !*t.Schedule.Enabled {
+	running := t.Status != nil && *t.Status != "none"
+	switch {
+	case !*t.Schedule.Enabled:
 		add(Warn, "its schedule is off")
-	} else if next, err := time.ParseInLocation(backupNextLayout, str(t.NextRun), time.Local); err != nil {
-		add(Unknown, "the next run %q cannot be read", str(t.NextRun))
-	} else if next.Before(env.Now) {
-		add(Warn, "the next run at %s has passed without running", str(t.NextRun))
+	case loc == nil || running:
+		// Without the NAS's time zone the next run cannot be compared, and
+		// while a backup runs the next run may still show the one it is
+		// doing.
+	default:
+		if next, err := time.ParseInLocation(backupNextLayout, str(t.NextRun), loc); err != nil {
+			add(Unknown, "the next run %q cannot be read", str(t.NextRun))
+		} else if next.Before(env.Now) {
+			add(Warn, "the next run at %s has passed without running", str(t.NextRun))
+		}
 	}
 
 	if *t.Modified {
@@ -505,6 +514,7 @@ func checkBackupTask(ctx context.Context, env *Env, t dsm.BackupTask, f *finding
 
 // since is days, or hours under a day.
 func since(d time.Duration) string {
+	d = max(d, 0)
 	if d < 24*time.Hour {
 		return plural(int(d.Hours()), "hour")
 	}
@@ -516,4 +526,26 @@ func orUnknown(s string) string {
 		return "?"
 	}
 	return s
+}
+
+// nasZone returns the NAS's time zone, worked out from the time the NAS
+// says it is now against the time here, rounded to 15 minutes. This
+// follows daylight saving time, which a zone name alone would not.
+func nasZone(ctx context.Context, env *Env) (*time.Location, error) {
+	si, err := env.Source.SystemInfo(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if si == nil || si.Time == "" {
+		return nil, fmt.Errorf("SYNO.Core.System.info has no time")
+	}
+	wall, err := time.Parse("2006-01-02 15:04:05", si.Time)
+	if err != nil {
+		return nil, fmt.Errorf("the NAS's time %q cannot be read", si.Time)
+	}
+	off := wall.Sub(env.Now.UTC()).Round(15 * time.Minute)
+	if off < -14*time.Hour || off > 14*time.Hour {
+		return nil, fmt.Errorf("the NAS's clock is %v off from this machine's", off)
+	}
+	return time.FixedZone("NAS", int(off.Seconds())), nil
 }
