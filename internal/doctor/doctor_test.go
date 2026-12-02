@@ -806,6 +806,25 @@ func TestBackup(t *testing.T) {
 		t.Errorf("no NAS time: got %s %q", r.Level, r.Summary)
 	}
 
+	// A missing field does not hide a known failure.
+	gap := backupTask(1, "daily")
+	gap.LastResult, gap.NextRun = new("failed"), nil
+	if r := run(gap, ok); r.Level != Fail {
+		t.Errorf("failed with a missing field: got %s %q %v", r.Level, r.Summary, r.Details)
+	}
+
+	// A status syno does not know is unknown, and does not skip the
+	// missed run check as a busy one would.
+	strange := backupTask(1, "daily")
+	strange.Status = new("frobnicating")
+	if r := run(strange, ok); r.Level != Unknown {
+		t.Errorf("unknown status: got %s %q", r.Level, r.Summary)
+	}
+	strange.NextRun = new(now.Local().Add(-time.Hour).Format("2006/01/02 15:04"))
+	if r := run(strange, ok); r.Level != Unknown || !strings.Contains(strings.Join(r.Details, " "), "has passed") {
+		t.Errorf("unknown status, missed run: got %s %q %v", r.Level, r.Summary, r.Details)
+	}
+
 	// While a backup runs, a next run in the past is not a missed run.
 	busy := backupTask(1, "daily")
 	busy.Status = new("backup")

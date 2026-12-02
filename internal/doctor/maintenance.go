@@ -399,6 +399,12 @@ var (
 // backupBroken are the states that keep a task from running.
 var backupBroken = []string{"unauth", "endofservice", "broken"}
 
+// backupBusy are the statuses of a task doing something, read from Hyper
+// Backup's page; "none" is a task at rest. While busy, the next run may
+// still show the one in progress.
+var backupBusy = []string{"backup", "waiting", "canceling", "suspending", "discarding", "detect", "deleting",
+	"version_deleting", "relink", "relink_waiting"}
+
 const (
 	backupTimeLayout = "2006/01/02 15:04:05"
 	backupNextLayout = "2006/01/02 15:04"
@@ -443,12 +449,24 @@ func checkBackupTask(ctx context.Context, env *Env, t dsm.BackupTask, loc *time.
 		return *p
 	}
 
-	if t.State == nil || t.LastResult == nil || t.Modified == nil || t.Schedule.Enabled == nil || t.NextRun == nil {
-		add(Unknown, "Hyper Backup did not answer every field the check needs")
-		return ""
+	// A missing field is unknown, but the fields that are there are still
+	// judged, so that a known failure is not hidden.
+	var missing []string
+	for name, absent := range map[string]bool{
+		"state": t.State == nil, "last result": t.LastResult == nil, "status": t.Status == nil,
+		"pending changes": t.Modified == nil, "schedule": t.Schedule.Enabled == nil, "next run": t.NextRun == nil,
+	} {
+		if absent {
+			missing = append(missing, name)
+		}
 	}
-	state, result := *t.State, *t.LastResult
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		add(Unknown, "Hyper Backup did not answer %s", strings.Join(missing, ", "))
+	}
+	state, result := str(t.State), str(t.LastResult)
 	switch {
+	case t.State == nil:
 	case state == "backupable":
 	case state == "error_detect":
 		// Shown in DSM's page as checking integrity; it does not decide.
@@ -460,6 +478,7 @@ func checkBackupTask(ctx context.Context, env *Env, t dsm.BackupTask, loc *time.
 	}
 
 	switch {
+	case t.LastResult == nil:
 	case slices.Contains(backupFailed, result):
 		add(Fail, "last run %s at %s (unverified)", result, orUnknown(t.LastEnd))
 	case slices.Contains(backupWarn, result):
@@ -486,11 +505,16 @@ func checkBackupTask(ctx context.Context, env *Env, t dsm.BackupTask, loc *time.
 		}
 	}
 
-	running := t.Status != nil && *t.Status != "none"
+	status := str(t.Status)
+	busy := slices.Contains(backupBusy, status)
+	if t.Status != nil && status != "none" && !busy {
+		add(Unknown, "status %q is not one syno knows", status)
+	}
 	switch {
+	case t.Schedule.Enabled == nil || t.NextRun == nil || t.Status == nil:
 	case !*t.Schedule.Enabled:
 		add(Warn, "its schedule is off")
-	case loc == nil || running:
+	case loc == nil || busy:
 		// Without the NAS's time zone the next run cannot be compared, and
 		// while a backup runs the next run may still show the one it is
 		// doing.
@@ -502,7 +526,7 @@ func checkBackupTask(ctx context.Context, env *Env, t dsm.BackupTask, loc *time.
 		}
 	}
 
-	if *t.Modified {
+	if t.Modified != nil && *t.Modified {
 		add(Warn, "its settings changed after the last backup, which has not run since")
 	}
 

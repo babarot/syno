@@ -27,7 +27,7 @@ $ syno doctor
 ✓ backup              Local Copy 1 last succeeded 7 hours ago, next 2026/12/03 03:00 (integrity checks are not looked at)
 ✓ certificates        2 certificates valid, next expiry in 64 days
 
-11 ok, 2 warn
+12 ok, 2 warn
 ```
 
 syno is not affiliated with or endorsed by Synology Inc. Synology and DSM are trademarks of Synology Inc.
