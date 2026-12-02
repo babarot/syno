@@ -40,6 +40,10 @@ type fakeSource struct {
 	notes     []dsm.Notification
 	notesErr  error
 	tableErr  error
+	backups   []dsm.BackupTask
+	backupErr error
+	success   map[int]string
+	statusErr error
 }
 
 func (f *fakeSource) SystemInfo(context.Context) (*dsm.SystemInfo, error) { return f.sys, f.err }
@@ -135,6 +139,15 @@ func (f *fakeSource) NotificationTemplates(_ context.Context, pkg string) (notif
 	}
 	return nil, nil
 }
+func (f *fakeSource) BackupTasks(context.Context) ([]dsm.BackupTask, error) {
+	return f.backups, cmpErr(f.backupErr, f.err)
+}
+func (f *fakeSource) BackupStatus(_ context.Context, id int) (*dsm.BackupStatus, error) {
+	if f.statusErr != nil {
+		return nil, f.statusErr
+	}
+	return &dsm.BackupStatus{LastSuccess: f.success[id]}, f.err
+}
 
 func cmpErr(errs ...error) error {
 	for _, e := range errs {
@@ -223,6 +236,9 @@ func runSource(src *fakeSource) map[string]Result {
 func TestHealthy(t *testing.T) {
 	results := run(healthyStorage(), nil)
 	for name, r := range results {
+		if name == "backup" && r.Level == Skip {
+			continue // no Hyper Backup task in the healthy fake
+		}
 		if r.Level != OK {
 			t.Errorf("%s: got %s (%s), want ok", name, r.Level, r.Summary)
 		}
@@ -690,5 +706,73 @@ func TestRecentErrors(t *testing.T) {
 	r = runSource(&fakeSource{tableErr: errors.New("code 103")})["recent-errors"]
 	if r.Level != OK || len(r.Details) == 0 {
 		t.Errorf("tables unreadable, no error: got %s %q %v", r.Level, r.Summary, r.Details)
+	}
+}
+
+// backupTask is a healthy task: done, succeeded an hour ago, next run
+// tomorrow, schedule on, no pending change.
+func backupTask(id int, name string) dsm.BackupTask {
+	var t dsm.BackupTask
+	t.ID, t.Name = id, name
+	t.State, t.Status, t.LastResult = new("backupable"), new("none"), new("done")
+	t.NextRun = new(now.Local().Add(20 * time.Hour).Format("2006/01/02 15:04"))
+	t.Modified = new(false)
+	t.Schedule.Enabled = new(true)
+	return t
+}
+
+func TestBackup(t *testing.T) {
+	ok := map[int]string{1: now.Local().Add(-time.Hour).Format("2006/01/02 15:04:05")}
+	run := func(task dsm.BackupTask, success map[int]string) Result {
+		return runSource(&fakeSource{backups: []dsm.BackupTask{task}, success: success})["backup"]
+	}
+
+	if r := run(backupTask(1, "daily"), ok); r.Level != OK || !strings.Contains(r.Summary, "daily last succeeded 1 hour ago") {
+		t.Errorf("healthy: got %s %q", r.Level, r.Summary)
+	}
+
+	if r := runSource(&fakeSource{})["backup"]; r.Level != Skip {
+		t.Errorf("no task: got %s %q", r.Level, r.Summary)
+	}
+	noAPI := &dsm.APIError{API: "SYNO.Backup.Task", Method: "list", Code: 102}
+	if r := runSource(&fakeSource{backupErr: noAPI})["backup"]; r.Level != Skip {
+		t.Errorf("no Hyper Backup: got %s %q", r.Level, r.Summary)
+	}
+
+	tests := []struct {
+		name    string
+		edit    func(*dsm.BackupTask)
+		success map[int]string
+		level   Level
+	}{
+		{"failed", func(b *dsm.BackupTask) { b.LastResult = new("failed") }, ok, Fail},
+		{"partial", func(b *dsm.BackupTask) { b.LastResult = new("partial") }, ok, Warn},
+		{"unknown result", func(b *dsm.BackupTask) { b.LastResult = new("exploded") }, ok, Unknown},
+		{"broken target", func(b *dsm.BackupTask) { b.State = new("broken") }, ok, Fail},
+		{"unknown state", func(b *dsm.BackupTask) { b.State = new("strange") }, ok, Unknown},
+		{"checking integrity", func(b *dsm.BackupTask) { b.State = new("error_detect") }, ok, OK},
+		{"old success", func(*dsm.BackupTask) {}, map[int]string{1: now.Local().Add(-10 * 24 * time.Hour).Format("2006/01/02 15:04:05")}, Warn},
+		// A retry after a failure: running, last success old.
+		{"running after old success", func(b *dsm.BackupTask) { b.LastResult = new("backingup") },
+			map[int]string{1: now.Local().Add(-10 * 24 * time.Hour).Format("2006/01/02 15:04:05")}, Warn},
+		{"never succeeded", func(*dsm.BackupTask) {}, map[int]string{}, Unknown},
+		{"schedule off", func(b *dsm.BackupTask) { b.Schedule.Enabled = new(false) }, ok, Warn},
+		{"missed run", func(b *dsm.BackupTask) { b.NextRun = new(now.Local().Add(-2 * time.Hour).Format("2006/01/02 15:04")) }, ok, Warn},
+		{"settings changed", func(b *dsm.BackupTask) { b.Modified = new(true) }, ok, Warn},
+		{"field missing", func(b *dsm.BackupTask) { b.Modified = nil }, ok, Unknown},
+	}
+	for _, tt := range tests {
+		task := backupTask(1, "daily")
+		tt.edit(&task)
+		if r := run(task, tt.success); r.Level != tt.level {
+			t.Errorf("%s: got %s (%q %v), want %s", tt.name, r.Level, r.Summary, r.Details, tt.level)
+		}
+	}
+
+	if r := runSource(&fakeSource{backups: []dsm.BackupTask{backupTask(1, "daily")}, statusErr: errors.New("timeout")})["backup"]; r.Level != Unknown {
+		t.Errorf("status unreadable: got %s %q", r.Level, r.Summary)
+	}
+	if r := run(func() dsm.BackupTask { b := backupTask(1, "daily"); b.State = new("error_detect"); return b }(), ok); !strings.Contains(r.Summary+strings.Join(r.Details, " "), "error_detect (unverified") {
+		t.Errorf("error_detect is not shown: %q %v", r.Summary, r.Details)
 	}
 }

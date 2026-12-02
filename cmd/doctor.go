@@ -44,6 +44,7 @@ the thresholds can be changed there too:
       volume_usage: {warn: 85, fail: 95}       # percent
       disk_temperature: {warn: 50, fail: 60}   # Celsius
       scrub_age_days: 90
+      backup_age_days: 7
       security_scan_age_days: 30
       cert_expiry_days: 30
       renewable_cert_expiry_days: 14
@@ -174,6 +175,7 @@ func applyThresholds(th doctor.Thresholds, c config.DoctorThresholds) doctor.Thr
 	setFloat(&th.DiskTempWarn, c.DiskTemperature.Warn)
 	setFloat(&th.DiskTempFail, c.DiskTemperature.Fail)
 	setDays(&th.ScrubAgeWarn, c.ScrubAgeDays)
+	setDays(&th.BackupAgeWarn, c.BackupAgeDays)
 	setDays(&th.SecurityScanAgeWarn, c.SecurityScanAgeDays)
 	setDays(&th.CertExpiryWarn, c.CertExpiryDays)
 	setDays(&th.RenewableCertExpiryWarn, c.RenewableCertExpiryDays)
