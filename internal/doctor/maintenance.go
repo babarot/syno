@@ -340,7 +340,10 @@ func checkRecentErrors(ctx context.Context, env *Env) (Result, error) {
 			oldest = t
 		}
 	}
-	tables, names, _ := notify.LoadTables(keys,
+	// Whether a notification is an error comes from its own level, so a
+	// table that cannot be read only leaves keys and categories unknown;
+	// it is still reported in the details.
+	tables, names, tableErrs := notify.LoadTables(keys,
 		func(pkg string) (notify.Table, error) { return env.Source.NotificationTemplates(ctx, pkg) },
 		func() ([]string, error) {
 			pkgs, err := env.Source.Packages(ctx)
@@ -371,15 +374,19 @@ func checkRecentErrors(ctx context.Context, env *Env) (Result, error) {
 	if other > 0 {
 		errs = append(errs, fmt.Sprintf("%s of a level syno does not know", plural(other, "notification")))
 	}
+	var notes []string
+	for _, e := range tableErrs {
+		notes = append(notes, "template table not read, so keys show as (unknown): "+e)
+	}
 	if len(errs) > 0 {
 		return Result{
 			Level:   Warn,
 			Summary: fmt.Sprintf("%s in the last 7 days (syno notification --level error shows them)", plural(len(errs), "error notification")),
-			Details: errs,
+			Details: append(errs, notes...),
 		}, nil
 	}
 	if len(items) >= notificationsKept && oldest.After(since) {
-		return Result{Level: Unknown, Summary: fmt.Sprintf("no error among the %d notifications kept, but the oldest is from %s, so the last 7 days are not all kept", len(items), oldest.Format("2006-01-02"))}, nil
+		return Result{Level: Unknown, Summary: fmt.Sprintf("no error among the %d notifications kept, but the oldest is from %s, so the last 7 days are not all kept", len(items), oldest.Format("2006-01-02")), Details: notes}, nil
 	}
-	return Result{Level: OK, Summary: fmt.Sprintf("no error in the last 7 days (%d notifications kept, the oldest %s ago)", len(items), days(env.Now.Sub(oldest)))}, nil
+	return Result{Level: OK, Summary: fmt.Sprintf("no error in the last 7 days (%d notifications kept, the oldest %s ago)", len(items), days(env.Now.Sub(oldest))), Details: notes}, nil
 }

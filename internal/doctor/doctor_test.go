@@ -39,6 +39,7 @@ type fakeSource struct {
 	ups       *dsm.UPS
 	notes     []dsm.Notification
 	notesErr  error
+	tableErr  error
 }
 
 func (f *fakeSource) SystemInfo(context.Context) (*dsm.SystemInfo, error) { return f.sys, f.err }
@@ -123,6 +124,9 @@ func (f *fakeSource) Notifications(context.Context) ([]dsm.Notification, error) 
 	return f.notes, cmpErr(f.notesErr, f.err)
 }
 func (f *fakeSource) NotificationTemplates(_ context.Context, pkg string) (notify.Table, error) {
+	if f.tableErr != nil {
+		return nil, f.tableErr
+	}
 	switch pkg {
 	case "dsm":
 		return notify.Table{"DataVolumeLowCapacity": {Title: "Storage", Msg: "Volume %VOLUME_ID% is low."}}, nil
@@ -675,5 +679,16 @@ func TestRecentErrors(t *testing.T) {
 	}
 	if r := runSource(&fakeSource{notesErr: errors.New("method does not exist")})["recent-errors"]; r.Level != Unknown {
 		t.Errorf("unreadable: got %s %q", r.Level, r.Summary)
+	}
+
+	// Unreadable tables do not hide an error, and are reported.
+	src = &fakeSource{tableErr: errors.New("code 103"), notes: []dsm.Notification{note(day, "NOTIFICATION_ERROR", "DataVolumeLowCapacity")}}
+	r = runSource(src)["recent-errors"]
+	if r.Level != Warn || !strings.Contains(strings.Join(r.Details, "\n"), "template table not read") {
+		t.Errorf("tables unreadable: got %s %q %v", r.Level, r.Summary, r.Details)
+	}
+	r = runSource(&fakeSource{tableErr: errors.New("code 103")})["recent-errors"]
+	if r.Level != OK || len(r.Details) == 0 {
+		t.Errorf("tables unreadable, no error: got %s %q %v", r.Level, r.Summary, r.Details)
 	}
 }
