@@ -68,6 +68,11 @@ func (f *fakeBackend) Notifications(_ context.Context, opts notificationOptions)
 	return &notificationReport{Host: testHost, Kept: 0, Notifications: []notificationLine{}, Note: notificationNote}, f.err
 }
 
+func (f *fakeBackend) Backups(context.Context) (any, error) {
+	f.args = nil
+	return &backupReport{Host: testHost, Tasks: []backupRow{}, Note: backupNote}, f.err
+}
+
 func (f *fakeBackend) APIList(_ context.Context, filter string) (any, error) {
 	f.args = []any{filter}
 	return &apiList{Host: testHost, APIs: map[string]dsm.APIInfo{"SYNO.Core.Share": {Path: "entry.cgi", MinVersion: 1, MaxVersion: 1, RequestFormat: "JSON"}}}, f.err
@@ -110,7 +115,7 @@ func callTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]
 }
 
 func TestMCPTools(t *testing.T) {
-	base := []string{"syno_access", "syno_accounts", "syno_api_list", "syno_containers", "syno_doctor", "syno_logs", "syno_notifications", "syno_packages", "syno_shares", "syno_status"}
+	base := []string{"syno_access", "syno_accounts", "syno_api_list", "syno_backups", "syno_containers", "syno_doctor", "syno_logs", "syno_notifications", "syno_packages", "syno_shares", "syno_status"}
 	for _, allowAPI := range []bool{false, true} {
 		cs := connectMCP(t, &fakeBackend{}, allowAPI)
 		r, err := cs.ListTools(context.Background(), nil)

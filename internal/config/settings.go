@@ -27,6 +27,7 @@ type DoctorThresholds struct {
 	VolumeUsage             Range `yaml:"volume_usage"`     // percent
 	DiskTemperature         Range `yaml:"disk_temperature"` // Celsius
 	ScrubAgeDays            *int  `yaml:"scrub_age_days"`
+	BackupAgeDays           *int  `yaml:"backup_age_days"`
 	SecurityScanAgeDays     *int  `yaml:"security_scan_age_days"`
 	CertExpiryDays          *int  `yaml:"cert_expiry_days"`
 	RenewableCertExpiryDays *int  `yaml:"renewable_cert_expiry_days"`

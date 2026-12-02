@@ -24,9 +24,10 @@ $ syno doctor
 ✓ notifications       a destination is set for push
 ✓ ups                 no UPS is used
 ✓ recent-errors       no error in the last 7 days (30 notifications kept, the oldest 74 days ago)
+✓ backup              Local Copy 1 last succeeded 7 hours ago, next 2026/12/03 03:00 (integrity checks are not looked at)
 ✓ certificates        2 certificates valid, next expiry in 64 days
 
-11 ok, 2 warn
+12 ok, 2 warn
 ```
 
 syno is not affiliated with or endorsed by Synology Inc. Synology and DSM are trademarks of Synology Inc.
@@ -158,6 +159,7 @@ Runs health checks and reports each as ok, warn, fail, unknown or skip. `syno do
 | `notifications` | Whether DSM has somewhere to send notifications: mail on with a recipient in a notification profile, push on with a paired device, a webhook, or SMS on with a number. Unknown when a channel cannot be read and none is ready |
 | `ups` | A UPS DSM watches that is not connected, runs on battery or is low. Ok when no UPS is used; a status syno does not know is unknown |
 | `recent-errors` | Error notifications of DSM's notification center in the last 7 days, by their key, category and time; `syno notification` shows their text. Unknown when DSM keeps so few notifications that the 7 days are not all there |
+| `backup` | Hyper Backup tasks whose last run failed or was partial, whose last success is older than `backup_age_days`, whose scheduled run was missed or schedule is off, or whose settings changed since the last backup. Skipped without Hyper Backup tasks; other backup apps are not checked |
 | `certificates` | Broken, expired and expiring certificates |
 | `containers` | Running containers that are unhealthy or keep restarting. Stopped ones are only counted. Skipped without Container Manager |
 
@@ -384,6 +386,24 @@ A notification can carry text that someone other than DSM or the NAS's administr
 syno notification --json
 ```
 
+### backup
+
+Shows the tasks of Hyper Backup: what each backs up and where, the result of its last run, when it last succeeded, when it runs next, and whether its settings changed since the last backup.
+
+```console
+$ syno backup
+NAME           LAST RESULT   LAST SUCCESS          NEXT RUN           SOURCES             TARGET
+Local Copy 1   done          2026/12/02 03:02:55   2026/12/03 03:00   homes, DNS Server   share:nas_1
+
+Only Hyper Backup tasks are listed: Active Backup, USB Copy, Cloud Sync and snapshots are not, so no task here does not mean nothing is backed up. Integrity checks are not looked at.
+```
+
+The credentials of the destinations are not read. `syno doctor`'s `backup` check judges the same tasks.
+
+```bash
+syno backup --json
+```
+
 ### wake
 
 Starts the NAS with a Wake-on-LAN magic packet, broadcast on the local network. No login is needed. `syno login` saves the MAC addresses of the NAS in the profile for this, since they cannot be asked for while the NAS is off; for a profile saved before, the ARP table of this machine or `--mac` is used.
@@ -487,6 +507,7 @@ doctor:
     volume_usage: {warn: 85, fail: 95}       # percent
     disk_temperature: {warn: 50, fail: 60}   # Celsius
     scrub_age_days: 90
+    backup_age_days: 7
     security_scan_age_days: 30
     cert_expiry_days: 30
     renewable_cert_expiry_days: 14           # certificates DSM renews, such as Let's Encrypt

@@ -62,6 +62,8 @@ type Thresholds struct {
 	DiskTempWarn    float64 // Celsius
 	DiskTempFail    float64 // Celsius
 	ScrubAgeWarn    time.Duration
+	// BackupAgeWarn is how old the last successful backup of a task may be.
+	BackupAgeWarn time.Duration
 	// SecurityScanAgeWarn is how old the last Security Advisor scan may be.
 	SecurityScanAgeWarn time.Duration
 	// CertExpiryWarn is how early to warn about a certificate DSM does not
@@ -88,6 +90,7 @@ func (t Thresholds) Validate() error {
 		v    time.Duration
 	}{
 		{"scrub_age_days", t.ScrubAgeWarn},
+		{"backup_age_days", t.BackupAgeWarn},
 		{"security_scan_age_days", t.SecurityScanAgeWarn},
 		{"cert_expiry_days", t.CertExpiryWarn},
 		{"renewable_cert_expiry_days", t.RenewableCertExpiryWarn},
@@ -106,6 +109,7 @@ func DefaultThresholds() Thresholds {
 		DiskTempWarn:    50,
 		DiskTempFail:    60,
 		ScrubAgeWarn:    90 * 24 * time.Hour,
+		BackupAgeWarn:   7 * 24 * time.Hour,
 
 		SecurityScanAgeWarn:     30 * 24 * time.Hour,
 		CertExpiryWarn:          30 * 24 * time.Hour,
@@ -134,6 +138,8 @@ type Source interface {
 	UPS(ctx context.Context) (*dsm.UPS, error)
 	Notifications(ctx context.Context) ([]dsm.Notification, error)
 	NotificationTemplates(ctx context.Context, pkg string) (notify.Table, error)
+	BackupTasks(ctx context.Context) ([]dsm.BackupTask, error)
+	BackupStatus(ctx context.Context, id int) (*dsm.BackupStatus, error)
 }
 
 // Env is passed to every check.
@@ -165,6 +171,7 @@ var Checks = []Check{
 	{"notifications", "DSM has a way to deliver notifications: mail, push to a paired device, a webhook or SMS", checkNotifications},
 	{"ups", "A UPS that DSM watches is connected and on line power (ok when no UPS is used)", checkUPS},
 	{"recent-errors", "DSM's notification center has no error in the last 7 days", checkRecentErrors},
+	{"backup", "Hyper Backup tasks succeeded recently, run on schedule and have no pending changes (skipped without Hyper Backup tasks)", checkBackup},
 	{"certificates", "Certificates are valid and not about to expire", checkCertificates},
 	{"containers", "Running containers are healthy and none keeps restarting (skipped without Container Manager)", checkContainers},
 }
@@ -262,10 +269,25 @@ func (f *findings) add(l Level, format string, args ...any) {
 	if l == OK {
 		return
 	}
-	if l > f.level {
+	if severity(l) > severity(f.level) {
 		f.level = l
 	}
 	f.issues = append(f.issues, fmt.Sprintf(format, args...))
+}
+
+// severity orders levels for combining findings: a failure outranks not
+// knowing, as in ExitCode, so that an unknown never hides a failure.
+func severity(l Level) int {
+	switch l {
+	case Warn:
+		return 1
+	case Unknown:
+		return 2
+	case Fail:
+		return 3
+	default:
+		return 0
+	}
 }
 
 // result reports a single issue inline and several as details.

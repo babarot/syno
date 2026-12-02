@@ -3,6 +3,7 @@ package doctor
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -102,13 +103,7 @@ func checkSecurityAdvisor(ctx context.Context, env *Env) (Result, error) {
 
 	scope, scopeUnread := securityScope(ctx, env, &f)
 	for _, u := range append(unread, scopeUnread...) {
-		// A failed check outranks not knowing the checklist, so that an
-		// unknown does not hide a failure.
-		if f.level == Fail {
-			f.add(Warn, "%s", u)
-		} else {
-			f.add(Unknown, "%s", u)
-		}
+		f.add(Unknown, "%s", u)
 	}
 
 	last := int64(scan.LastScanTime)
@@ -389,4 +384,192 @@ func checkRecentErrors(ctx context.Context, env *Env) (Result, error) {
 		return Result{Level: Unknown, Summary: fmt.Sprintf("no error among the %d notifications kept, but the oldest is from %s, so the last 7 days are not all kept", len(items), oldest.Format("2006-01-02")), Details: notes}, nil
 	}
 	return Result{Level: OK, Summary: fmt.Sprintf("no error in the last 7 days (%d notifications kept, the oldest %s ago)", len(items), days(env.Now.Sub(oldest))), Details: notes}, nil
+}
+
+// backupFailed and backupWarn are the last results that decide a task
+// alone. Other results seen in Hyper Backup's page (done, success, a run
+// in progress, none) are judged by when the task last succeeded. Only
+// "done" has been seen on a NAS; the others come from that page.
+var (
+	backupFailed = []string{"failed", "discard_failed"}
+	backupWarn   = []string{"partial", "cancel", "suspended"}
+	backupOther  = []string{"done", "success", "backingup", "resuming", "waiting", "version_deleting", "none"}
+)
+
+// backupBroken are the states that keep a task from running.
+var backupBroken = []string{"unauth", "endofservice", "broken"}
+
+// backupBusy are the statuses of a task doing something, read from Hyper
+// Backup's page; "none" is a task at rest. While busy, the next run may
+// still show the one in progress.
+var backupBusy = []string{"backup", "waiting", "canceling", "suspending", "discarding", "detect", "deleting",
+	"version_deleting", "relink", "relink_waiting"}
+
+const (
+	backupTimeLayout = "2006/01/02 15:04:05"
+	backupNextLayout = "2006/01/02 15:04"
+)
+
+func checkBackup(ctx context.Context, env *Env) (Result, error) {
+	tasks, err := env.Source.BackupTasks(ctx)
+	if dsm.IsNoAPI(err, "SYNO.Backup.Task") || (err == nil && len(tasks) == 0) {
+		return Result{Level: Skip, Summary: "no Hyper Backup task; Active Backup, USB Copy, Cloud Sync and snapshots are not checked"}, nil
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	var f findings
+	var oks []string
+	// The times DSM gives are in the NAS's time zone, which can differ
+	// from this machine's.
+	loc, locErr := nasZone(ctx, env)
+	if locErr != nil {
+		f.add(Unknown, "the NAS's time could not be read, so times are not judged: %v", locErr)
+	}
+	for _, t := range tasks {
+		ok := checkBackupTask(ctx, env, t, loc, &f)
+		if ok != "" {
+			oks = append(oks, ok)
+		}
+	}
+	return f.result(strings.Join(oks, "; ") + " (integrity checks are not looked at)"), nil
+}
+
+// checkBackupTask adds what is wrong with one task to f, and returns a
+// phrase for the ok summary when nothing is.
+func checkBackupTask(ctx context.Context, env *Env, t dsm.BackupTask, loc *time.Location, f *findings) string {
+	before := len(f.issues)
+	add := func(l Level, format string, args ...any) {
+		f.add(l, "%s: %s", t.Name, fmt.Sprintf(format, args...))
+	}
+	str := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+
+	// A missing field is unknown, but the fields that are there are still
+	// judged, so that a known failure is not hidden.
+	var missing []string
+	for name, absent := range map[string]bool{
+		"state": t.State == nil, "last result": t.LastResult == nil, "status": t.Status == nil,
+		"pending changes": t.Modified == nil, "schedule": t.Schedule.Enabled == nil, "next run": t.NextRun == nil,
+	} {
+		if absent {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		add(Unknown, "Hyper Backup did not answer %s", strings.Join(missing, ", "))
+	}
+	state, result := str(t.State), str(t.LastResult)
+	switch {
+	case t.State == nil:
+	case state == "backupable":
+	case state == "error_detect":
+		// Shown in DSM's page as checking integrity; it does not decide.
+		f.issues = append(f.issues, fmt.Sprintf("%s: state %s (unverified, does not change the result)", t.Name, state))
+	case slices.Contains(backupBroken, state):
+		add(Fail, "state %s (unverified)", state)
+	default:
+		add(Unknown, "state %q is not one syno knows", state)
+	}
+
+	switch {
+	case t.LastResult == nil:
+	case slices.Contains(backupFailed, result):
+		add(Fail, "last run %s at %s (unverified)", result, orUnknown(t.LastEnd))
+	case slices.Contains(backupWarn, result):
+		add(Warn, "last run %s at %s (unverified)", result, orUnknown(t.LastEnd))
+	case slices.Contains(backupOther, result):
+	default:
+		add(Unknown, "last result %q is not one syno knows", result)
+	}
+
+	var lastSuccess time.Time
+	st, err := env.Source.BackupStatus(ctx, t.ID)
+	switch {
+	case err != nil:
+		add(Unknown, "when it last succeeded could not be read: %v", err)
+	case st.LastSuccess == "":
+		add(Unknown, "Hyper Backup does not say when it last succeeded (it may never have)")
+	case loc == nil:
+	default:
+		lastSuccess, err = time.ParseInLocation(backupTimeLayout, st.LastSuccess, loc)
+		if err != nil {
+			add(Unknown, "the last success time %q cannot be read", st.LastSuccess)
+		} else if age := env.Now.Sub(lastSuccess); age > env.Thresholds.BackupAgeWarn {
+			add(Warn, "last succeeded %s ago", days(age))
+		}
+	}
+
+	status := str(t.Status)
+	busy := slices.Contains(backupBusy, status)
+	if t.Status != nil && status != "none" && !busy {
+		add(Unknown, "status %q is not one syno knows", status)
+	}
+	switch {
+	case t.Schedule.Enabled == nil || t.NextRun == nil || t.Status == nil:
+	case !*t.Schedule.Enabled:
+		add(Warn, "its schedule is off")
+	case loc == nil || busy:
+		// Without the NAS's time zone the next run cannot be compared, and
+		// while a backup runs the next run may still show the one it is
+		// doing.
+	default:
+		if next, err := time.ParseInLocation(backupNextLayout, str(t.NextRun), loc); err != nil {
+			add(Unknown, "the next run %q cannot be read", str(t.NextRun))
+		} else if next.Before(env.Now) {
+			add(Warn, "the next run at %s has passed without running", str(t.NextRun))
+		}
+	}
+
+	if t.Modified != nil && *t.Modified {
+		add(Warn, "its settings changed after the last backup, which has not run since")
+	}
+
+	if len(f.issues) > before || lastSuccess.IsZero() {
+		return ""
+	}
+	return fmt.Sprintf("%s last succeeded %s ago, next %s", t.Name, since(env.Now.Sub(lastSuccess)), str(t.NextRun))
+}
+
+// since is days, or hours under a day.
+func since(d time.Duration) string {
+	d = max(d, 0)
+	if d < 24*time.Hour {
+		return plural(int(d.Hours()), "hour")
+	}
+	return days(d)
+}
+
+func orUnknown(s string) string {
+	if s == "" {
+		return "?"
+	}
+	return s
+}
+
+// nasZone returns the NAS's time zone, worked out from the time the NAS
+// says it is now against the time here, rounded to 15 minutes. This
+// follows daylight saving time, which a zone name alone would not.
+func nasZone(ctx context.Context, env *Env) (*time.Location, error) {
+	si, err := env.Source.SystemInfo(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if si == nil || si.Time == "" {
+		return nil, fmt.Errorf("SYNO.Core.System.info has no time")
+	}
+	wall, err := time.Parse("2006-01-02 15:04:05", si.Time)
+	if err != nil {
+		return nil, fmt.Errorf("the NAS's time %q cannot be read", si.Time)
+	}
+	off := wall.Sub(env.Now.UTC()).Round(15 * time.Minute)
+	if off < -14*time.Hour || off > 14*time.Hour {
+		return nil, fmt.Errorf("the NAS's clock is %v off from this machine's", off)
+	}
+	return time.FixedZone("NAS", int(off.Seconds())), nil
 }

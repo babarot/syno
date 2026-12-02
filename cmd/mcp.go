@@ -76,6 +76,7 @@ type backend interface {
 	Access(ctx context.Context) (any, error)
 	Logs(ctx context.Context, opts logOptions) (any, error)
 	Notifications(ctx context.Context, opts notificationOptions) (any, error)
+	Backups(ctx context.Context) (any, error)
 	APIList(ctx context.Context, filter string) (any, error)
 	API(ctx context.Context, api, method string, version int, params url.Values) (any, error)
 }
@@ -187,6 +188,12 @@ func (b *nasBackend) Notifications(ctx context.Context, opts notificationOptions
 	return out, err
 }
 
+func (b *nasBackend) Backups(ctx context.Context) (any, error) {
+	var out any
+	err := b.do(ctx, func(c *dsm.Client) (err error) { out, err = readBackups(ctx, c.Base, c); return })
+	return out, err
+}
+
 func (*nasBackend) APIList(ctx context.Context, filter string) (any, error) {
 	return listAPIs(ctx, "", filter)
 }
@@ -247,7 +254,7 @@ func mcpInstructions(allowAPI bool) string {
 		other = "For anything else, find an API with syno_api_list and call it with syno_api. DSM does not list methods, so try list, get or info, and another when DSM answers that the method does not exist (code 103). Ask only for what the question needs: the answers can hold secrets."
 	}
 	return `These tools read a Synology NAS and never change it.
-Start with syno_doctor for whether the NAS is healthy, syno_status for space, disks and load, syno_shares for which shared folders use the space, syno_containers and syno_packages for those, syno_accounts for the users, administrators and scheduled tasks, syno_access for how the NAS can be reached from outside, syno_logs for sign-ins and other events, syno_notifications for what DSM has notified. ` + other + `
+Start with syno_doctor for whether the NAS is healthy, syno_status for space, disks and load, syno_shares for which shared folders use the space, syno_containers and syno_packages for those, syno_accounts for the users, administrators and scheduled tasks, syno_access for how the NAS can be reached from outside, syno_logs for sign-ins and other events, syno_notifications for what DSM has notified, syno_backups for Hyper Backup. ` + other + `
 Each call uses the current profile unless the server was started with one, and the user can switch it between calls: the host in each answer tells which NAS answered.
 When a tool answers that syno login is needed or that a certificate is not trusted, do not work around it: ask the user to run the command it names in a terminal, since it asks for a password and confirmations.`
 }
@@ -267,7 +274,7 @@ func newMCPServer(b backend, allowAPI bool) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "syno_doctor",
-		Description: "Run health checks on the Synology NAS and report each as ok, warn, fail, unknown or skip: storage pools, volume usage, disks and SMART, temperatures, data scrubbing, pending reboot, DSM and package updates, Security Advisor (the checks that failed and whether its checklist checks enough), whether notifications have a destination, the UPS, error notifications of the last 7 days (by key only; syno_notifications has their text), certificates and containers. " +
+		Description: "Run health checks on the Synology NAS and report each as ok, warn, fail, unknown or skip: storage pools, volume usage, disks and SMART, temperatures, data scrubbing, pending reboot, DSM and package updates, Security Advisor (the checks that failed and whether its checklist checks enough), whether notifications have a destination, the UPS, Hyper Backup tasks (failures, old successes, missed schedules), error notifications of the last 7 days (by key only; syno_notifications has their text), certificates and containers. " +
 			"Use this when asked whether the NAS is healthy or has problems. status is the worst level overall.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in doctorInput) (*mcp.CallToolResult, any, error) {
@@ -367,6 +374,16 @@ func newMCPServer(b backend, allowAPI bool) *mcp.Server {
 			limit = 100
 		}
 		out, err := b.Notifications(ctx, notificationOptions{From: from, To: to, Level: in.Level, Limit: limit, Mask: true})
+		return nil, out, err
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "syno_backups",
+		Description: "List the Hyper Backup tasks of the Synology NAS: what each backs up (shared folders and apps) and where, the result of its last run, when it last succeeded, when it runs next, its schedule, and whether its settings changed since the last backup. " +
+			"Only Hyper Backup is covered: Active Backup, USB Copy, Cloud Sync and snapshots are not, so no task does not mean nothing is backed up. Integrity check results are not looked at. last_success is null when it could not be read. syno_doctor's backup check judges the same tasks.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
+		out, err := b.Backups(ctx)
 		return nil, out, err
 	})
 
