@@ -281,7 +281,9 @@ func readTasks(ctx context.Context, src Source) ([]string, error) {
 				return nil, fmt.Errorf("task %q: %w", t.Name, err)
 			}
 			s := d.Schedule
-			r.When = fmt.Sprintf("days %s at %02d:%02d, repeat %dh %dm until %d, from %s", s.WeekDays, s.Hour, s.Minute, s.RepeatHour, s.RepeatMin, s.LastWorkHour, s.Date)
+			// The first date is left out: if DSM moves it on with each run, it
+			// would read as a change every day.
+			r.When = fmt.Sprintf("type %d, days %s at %02d:%02d, repeat %dh %dm until %d", s.DateType, s.WeekDays, s.Hour, s.Minute, s.RepeatHour, s.RepeatMin, s.LastWorkHour)
 			if script {
 				body, err := src.TaskScript(ctx, t.ID)
 				if err != nil {
@@ -426,9 +428,11 @@ func readAccountProtection(ctx context.Context, src Source) ([]string, error) {
 		Enabled        bool `json:"enabled"`
 		UntrustedTries int  `json:"untrusted_tries"`
 		UntrustedMins  int  `json:"untrusted_minutes"`
+		UntrustedLock  int  `json:"untrusted_lock_minutes"`
 		TrustedTries   int  `json:"trusted_tries"`
 		TrustedMins    int  `json:"trusted_minutes"`
-	}{a.Enabled, a.UntrustedTries, a.UntrustedMins, a.TrustedTries, a.TrustedMins})}, nil
+		TrustedLock    int  `json:"trusted_lock_minutes"`
+	}{a.Enabled, a.UntrustedTries, a.UntrustedMins, a.UntrustedLock, a.TrustedTries, a.TrustedMins, a.TrustedLock})}, nil
 }
 
 func readFileServices(ctx context.Context, src Source) ([]string, error) {

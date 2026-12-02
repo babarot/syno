@@ -236,12 +236,13 @@ func (c *Client) EventTaskScripts(ctx context.Context) (map[string]string, error
 	if err := json.Unmarshal(raw, &tasks); err != nil {
 		return nil, fmt.Errorf("SYNO.Core.EventScheduler.list: decode data: %w", err)
 	}
+	// A task without an operation is left out; the caller fails when it
+	// needs the script of one.
 	scripts := make(map[string]string, len(tasks))
 	for _, t := range tasks {
-		if t.Operation == nil {
-			return nil, fmt.Errorf("SYNO.Core.EventScheduler.list: task %q has no %q", t.Name, "operation")
+		if t.Operation != nil {
+			scripts[t.Name] = *t.Operation
 		}
-		scripts[t.Name] = *t.Operation
 	}
 	return scripts, nil
 }

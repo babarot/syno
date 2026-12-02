@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // Weight is how much a change matters.
@@ -39,6 +40,23 @@ type Comparison struct {
 	Changes         []PartChange `json:"changes"`
 	// Uncompared lists the parts that were not compared, with why.
 	Uncompared []string `json:"uncompared,omitempty"`
+}
+
+// Unshown returns, for the parts of now that the comparison did not
+// compare, their records: what saving would accept without a diff having
+// shown it. All parts are unshown when the comparison was refused.
+func (c *Comparison) Unshown(now *State) map[string][]string {
+	out := map[string][]string{}
+	for _, p := range Parts {
+		part := now.Parts[p.Name]
+		if part == nil || part.Records == nil {
+			continue
+		}
+		if !c.Comparable || slices.ContainsFunc(c.Uncompared, func(u string) bool { return strings.HasPrefix(u, p.Name+":") }) {
+			out[p.Name] = part.Records
+		}
+	}
+	return out
 }
 
 // Weight returns the heaviest weight of the changes, or "" for none.

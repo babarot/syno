@@ -162,7 +162,15 @@ func saveBaseline(ctx context.Context, in io.Reader, out io.Writer, yes, partial
 	base, err := baseline.Load(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		fmt.Fprintf(out, "No baseline yet; saving the state now as the first one.\n")
+		fmt.Fprintf(out, "No baseline yet; saving the state now as the first one:\n")
+		for _, p := range baseline.Parts {
+			part := now.Parts[p.Name]
+			if part == nil || part.Records == nil {
+				fmt.Fprintf(out, "  %-20s not read\n", p.Name)
+				continue
+			}
+			fmt.Fprintf(out, "  %-20s %d\n", p.Name, len(part.Records))
+		}
 	case err != nil:
 		return err
 	default:
@@ -174,8 +182,31 @@ func saveBaseline(ctx context.Context, in io.Reader, out io.Writer, yes, partial
 		for _, ch := range c.Changes {
 			n += len(ch.Added) + len(ch.Removed)
 		}
+		// Parts not compared are accepted as they are now, so they are
+		// shown in full too: an administrator or a root script there would
+		// otherwise be accepted unseen.
+		unshown := c.Unshown(now)
+		u := 0
+		if len(unshown) > 0 {
+			fmt.Fprintln(out, "\nThese parts were not compared and would be saved as they are now:")
+			for _, p := range baseline.Parts {
+				records, ok := unshown[p.Name]
+				if !ok {
+					continue
+				}
+				fmt.Fprintf(out, "\n  %s\n", p.Name)
+				for _, r := range records {
+					fmt.Fprintf(out, "    = %s\n", r)
+				}
+				u += len(records)
+			}
+		}
 		if !yes {
-			fmt.Fprintf(out, "\nAccept %s and replace the baseline? [y/N] ", plural(n, "changed record"))
+			question := fmt.Sprintf("Accept %s", plural(n, "changed record"))
+			if u > 0 {
+				question += fmt.Sprintf(" and %s not compared", plural(u, "record"))
+			}
+			fmt.Fprintf(out, "\n%s, and replace the baseline? [y/N] ", question)
 			line, _ := bufio.NewReader(in).ReadString('\n')
 			if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
 				return errors.New("not saved")

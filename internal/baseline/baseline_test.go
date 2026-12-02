@@ -244,3 +244,39 @@ func TestSaveLoad(t *testing.T) {
 		t.Errorf("missing file: %v", err)
 	}
 }
+
+func TestCompareCatchesLockAndScheduleType(t *testing.T) {
+	base := healthyNAS()
+	changed := healthyNAS()
+	baseState, changedState := read(t, base), read(t, changed)
+	// Fake a lock time and a schedule type change in the records read.
+	baseState.Parts["account_protection"].Records = []string{`{"enabled":true,"untrusted_tries":5,"untrusted_minutes":1,"untrusted_lock_minutes":30,"trusted_tries":10,"trusted_minutes":1,"trusted_lock_minutes":30}`}
+	changedState.Parts["account_protection"].Records = []string{`{"enabled":true,"untrusted_tries":5,"untrusted_minutes":1,"untrusted_lock_minutes":1,"trusted_tries":10,"trusted_minutes":1,"trusted_lock_minutes":30}`}
+	if c := Compare(baseState, changedState); change(c, "account_protection") == nil {
+		t.Error("a shorter lock time is not a change")
+	}
+	s := read(t, healthyNAS())
+	if r := strings.Join(s.Parts["tasks"].Records, "\n"); !strings.Contains(r, `"when":"type 0, days`) {
+		t.Errorf("the schedule type is not in the task record: %s", r)
+	}
+	ap := strings.Join(s.Parts["account_protection"].Records, "")
+	if !strings.Contains(ap, "untrusted_lock_minutes") || !strings.Contains(ap, "trusted_lock_minutes") {
+		t.Errorf("lock times are not in the record: %s", ap)
+	}
+}
+
+func TestUnshown(t *testing.T) {
+	base, cur := read(t, healthyNAS()), read(t, healthyNAS())
+	delete(base.Parts, "administrators")
+	c := Compare(base, cur)
+	u := c.Unshown(cur)
+	if len(u) != 1 || len(u["administrators"]) != 2 {
+		t.Errorf("uncompared part: got %v", u)
+	}
+	other := read(t, healthyNAS())
+	other.Serial = "SN2"
+	c = Compare(base, other)
+	if u := c.Unshown(other); len(u) != len(Parts) {
+		t.Errorf("refused comparison: got %d parts, want all %d", len(u), len(Parts))
+	}
+}
