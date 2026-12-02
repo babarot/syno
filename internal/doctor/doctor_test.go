@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/babarot/syno/internal/baseline"
 	"github.com/babarot/syno/internal/dsm"
 	"github.com/babarot/syno/internal/notify"
 )
@@ -236,8 +237,8 @@ func runSource(src *fakeSource) map[string]Result {
 func TestHealthy(t *testing.T) {
 	results := run(healthyStorage(), nil)
 	for name, r := range results {
-		if name == "backup" && r.Level == Skip {
-			continue // no Hyper Backup task in the healthy fake
+		if (name == "backup" || name == "baseline") && r.Level == Skip {
+			continue // no Hyper Backup task or baseline in the healthy fake
 		}
 		if r.Level != OK {
 			t.Errorf("%s: got %s (%s), want ok", name, r.Level, r.Summary)
@@ -346,6 +347,9 @@ func TestAPIErrorIsUnknown(t *testing.T) {
 	src := &fakeSource{err: errors.New("permission denied")}
 	results := Run(context.Background(), src, Options{Thresholds: DefaultThresholds(), Now: now})
 	for _, r := range results {
+		if r.Check == "baseline" {
+			continue // reads the local baseline, not the NAS
+		}
 		if r.Level != Unknown {
 			t.Errorf("%s: got %s, want unknown", r.Check, r.Level)
 		}
@@ -558,6 +562,9 @@ func TestSkip(t *testing.T) {
 func TestMissingAPIIsUnknown(t *testing.T) {
 	src := &fakeSource{err: &dsm.APIError{API: "SYNO.Storage.CGI.Storage", Method: "load_info", Code: 102}}
 	for _, r := range Run(context.Background(), src, Options{Thresholds: DefaultThresholds(), Now: now}) {
+		if r.Check == "baseline" {
+			continue // reads the local baseline, not the NAS
+		}
 		if r.Level != Unknown {
 			t.Errorf("%s: got %s, want unknown", r.Check, r.Level)
 		}
@@ -846,5 +853,49 @@ func TestSeverityFailOutranksUnknown(t *testing.T) {
 	g.add(Warn, "c")
 	if g.level != Unknown {
 		t.Errorf("got %s", g.level)
+	}
+}
+
+func TestBaselineCheck(t *testing.T) {
+	check := func(c *baseline.Comparison, err error) Result {
+		opts := Options{Thresholds: DefaultThresholds(), Now: now, Only: []string{"baseline"},
+			Baseline: func(context.Context) (*baseline.Comparison, error) { return c, err }}
+		return Run(context.Background(), &fakeSource{}, opts)[0]
+	}
+	if r := Run(context.Background(), &fakeSource{}, Options{Thresholds: DefaultThresholds(), Now: now, Only: []string{"baseline"}})[0]; r.Level != Skip {
+		t.Errorf("no baseline function: got %s", r.Level)
+	}
+	if r := check(nil, nil); r.Level != Skip {
+		t.Errorf("no baseline saved: got %s %q", r.Level, r.Summary)
+	}
+	if r := check(&baseline.Comparison{BaselineCreated: "2026-12-01 10:00"}, nil); r.Level != Unknown {
+		t.Errorf("not comparable: got %s %q", r.Level, r.Summary)
+	}
+	ok := &baseline.Comparison{Comparable: true, BaselineCreated: "2026-12-01 10:00"}
+	if r := check(ok, nil); r.Level != OK || r.Summary != "no changes since the baseline saved 2026-12-01 10:00" {
+		t.Errorf("no change: got %s %q", r.Level, r.Summary)
+	}
+	removed := &baseline.Comparison{Comparable: true, BaselineCreated: "x", Changes: []baseline.PartChange{{Part: "users", Removed: []string{"a"}, Weight: baseline.Info}}}
+	if r := check(removed, nil); r.Level != OK || len(r.Details) != 1 {
+		t.Errorf("only removals: got %s %q %v", r.Level, r.Summary, r.Details)
+	}
+	mixed := &baseline.Comparison{Comparable: true, BaselineCreated: "x",
+		Changes: []baseline.PartChange{
+			{Part: "administrators", Added: []string{"m"}, Weight: baseline.Fail},
+			{Part: "ddns", Added: []string{"d"}, Weight: baseline.Warn, Unverified: true},
+		},
+		Uncompared: []string{"firewall: could not be read now"}}
+	r := check(mixed, nil)
+	if r.Level != Fail || !strings.Contains(r.Summary, "2 changes since the baseline saved x (syno baseline diff)") {
+		t.Errorf("fail with unknown: got %s %q", r.Level, r.Summary)
+	}
+	if !strings.Contains(strings.Join(r.Details, "\n"), "ddns (unverified)") {
+		t.Errorf("details: %v", r.Details)
+	}
+	if r := check(&baseline.Comparison{Comparable: true, BaselineCreated: "x", Uncompared: []string{"users: not in the baseline"}}, nil); r.Level != Unknown {
+		t.Errorf("uncompared only: got %s", r.Level)
+	}
+	if r := check(nil, errors.New("timeout")); r.Level != Unknown {
+		t.Errorf("error: got %s", r.Level)
 	}
 }

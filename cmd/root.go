@@ -35,6 +35,7 @@ func NewRootCmd() *cobra.Command {
 		newLogCmd(),
 		newNotificationCmd(),
 		newBackupCmd(),
+		newBaselineCmd(),
 		newWakeCmd(),
 	)
 

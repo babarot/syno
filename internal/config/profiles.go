@@ -211,3 +211,9 @@ func (c *Profiles) Names() []string {
 	sort.Strings(names)
 	return names
 }
+
+// BaselinePath returns where the baseline of a profile is kept: under the
+// configuration directory, not in config.yaml, which only the user writes.
+func BaselinePath(profile string) (string, error) {
+	return path(filepath.Join("baseline", profile+".json"))
+}
