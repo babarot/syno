@@ -23,9 +23,10 @@ $ syno doctor
 ✓ security-advisor    no findings in 31 checks (home checklist), last scan 3 days ago
 ✓ notifications       a destination is set for push
 ✓ ups                 no UPS is used
+✓ recent-errors       no error in the last 7 days (30 notifications kept, the oldest 74 days ago)
 ✓ certificates        2 certificates valid, next expiry in 64 days
 
-10 ok, 2 warn
+11 ok, 2 warn
 ```
 
 syno is not affiliated with or endorsed by Synology Inc. Synology and DSM are trademarks of Synology Inc.
@@ -156,6 +157,7 @@ Runs health checks and reports each as ok, warn, fail, unknown or skip. `syno do
 | `security-advisor` | The checks of the last Security Advisor scan that did not pass, the age of the scan, and whether its checklist enables at least half the checks of DSM's home checklist, since "no findings" means little when almost nothing is checked |
 | `notifications` | Whether DSM has somewhere to send notifications: mail on with a recipient in a notification profile, push on with a paired device, a webhook, or SMS on with a number. Unknown when a channel cannot be read and none is ready |
 | `ups` | A UPS DSM watches that is not connected, runs on battery or is low. Ok when no UPS is used; a status syno does not know is unknown |
+| `recent-errors` | Error notifications of DSM's notification center in the last 7 days, by their key, category and time; `syno notification` shows their text. Unknown when DSM keeps so few notifications that the 7 days are not all there |
 | `certificates` | Broken, expired and expiring certificates |
 | `containers` | Running containers that are unhealthy or keep restarting. Stopped ones are only counted. Skipped without Container Manager |
 

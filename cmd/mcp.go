@@ -267,7 +267,7 @@ func newMCPServer(b backend, allowAPI bool) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "syno_doctor",
-		Description: "Run health checks on the Synology NAS and report each as ok, warn, fail, unknown or skip: storage pools, volume usage, disks and SMART, temperatures, data scrubbing, pending reboot, DSM and package updates, Security Advisor (the checks that failed and whether its checklist checks enough), whether notifications have a destination, the UPS, certificates and containers. " +
+		Description: "Run health checks on the Synology NAS and report each as ok, warn, fail, unknown or skip: storage pools, volume usage, disks and SMART, temperatures, data scrubbing, pending reboot, DSM and package updates, Security Advisor (the checks that failed and whether its checklist checks enough), whether notifications have a destination, the UPS, error notifications of the last 7 days (by key only; syno_notifications has their text), certificates and containers. " +
 			"Use this when asked whether the NAS is healthy or has problems. status is the worst level overall.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in doctorInput) (*mcp.CallToolResult, any, error) {

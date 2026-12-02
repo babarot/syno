@@ -25,6 +25,7 @@ import (
 	"html"
 	"net/netip"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 )
@@ -368,4 +369,50 @@ func resolve(v string, params map[string]string, mask bool) string {
 			return Masked
 		}
 	})
+}
+
+// LoadTables reads DSM's templates, then those of the packages one by one
+// until every key is found. load reads the table of "dsm" or a package by
+// its ID, and packages lists the IDs of the installed packages, which is
+// called only when DSM's table lacks a key. It returns the tables, the
+// order to search them in, and the tables that could not be read.
+func LoadTables(keys []string, load func(pkg string) (Table, error), packages func() ([]string, error)) (map[string]Table, []string, []string) {
+	tables := map[string]Table{}
+	var names, errs []string
+	add := func(pkg string) {
+		t, err := load(pkg)
+		if err != nil {
+			errs = append(errs, err.Error())
+			return
+		}
+		tables[pkg] = t
+		names = append(names, pkg)
+	}
+	missing := func() bool {
+		for _, k := range keys {
+			if _, _, ok := Find(k, names, tables); !ok {
+				return true
+			}
+		}
+		return false
+	}
+
+	add("dsm")
+	if !missing() {
+		return tables, names, errs
+	}
+	ids, err := packages()
+	if err != nil {
+		errs = append(errs, err.Error())
+		return tables, names, errs
+	}
+	ids = append([]string(nil), ids...)
+	sort.Strings(ids)
+	for _, id := range ids {
+		add(id)
+		if !missing() {
+			break
+		}
+	}
+	return tables, names, errs
 }

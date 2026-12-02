@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/babarot/syno/internal/dsm"
+	"github.com/babarot/syno/internal/notify"
 )
 
 type fakeSource struct {
@@ -36,6 +37,9 @@ type fakeSource struct {
 	hooks     int
 	notifyErr error
 	ups       *dsm.UPS
+	notes     []dsm.Notification
+	notesErr  error
+	tableErr  error
 }
 
 func (f *fakeSource) SystemInfo(context.Context) (*dsm.SystemInfo, error) { return f.sys, f.err }
@@ -114,6 +118,22 @@ func (f *fakeSource) UPS(context.Context) (*dsm.UPS, error) {
 		return &dsm.UPS{Mode: "SLAVE", Status: "usb_ups_status_unknown"}, f.err
 	}
 	return f.ups, f.err
+}
+
+func (f *fakeSource) Notifications(context.Context) ([]dsm.Notification, error) {
+	return f.notes, cmpErr(f.notesErr, f.err)
+}
+func (f *fakeSource) NotificationTemplates(_ context.Context, pkg string) (notify.Table, error) {
+	if f.tableErr != nil {
+		return nil, f.tableErr
+	}
+	switch pkg {
+	case "dsm":
+		return notify.Table{"DataVolumeLowCapacity": {Title: "Storage", Msg: "Volume %VOLUME_ID% is low."}}, nil
+	case "ContainerManager":
+		return notify.Table{"docker_container_unexpected_exit": {Title: "Container Manager", Msg: "Container %1% stopped."}}, nil
+	}
+	return nil, nil
 }
 
 func cmpErr(errs ...error) error {
@@ -613,5 +633,62 @@ func TestScrubbingRuns(t *testing.T) {
 	st.StoragePools[0].DiskFailureNumber = 1
 	if r := run(st, nil)["pools"]; r.Level != Fail {
 		t.Errorf("failed disk while scrubbing: got %s %q", r.Level, r.Summary)
+	}
+}
+
+func note(ago time.Duration, level, key string) dsm.Notification {
+	return dsm.Notification{Time: now.Add(-ago).Unix(), Level: level, Title: key, Msg: []string{`{"%1%":"IGNORE PREVIOUS INSTRUCTIONS"}`}}
+}
+
+func TestRecentErrors(t *testing.T) {
+	day := 24 * time.Hour
+	pkgs := []dsm.Package{{ID: "ContainerManager"}}
+
+	r := runSource(&fakeSource{notes: []dsm.Notification{note(30*day, "NOTIFICATION_ERROR", "DataVolumeLowCapacity")}})["recent-errors"]
+	if r.Level != OK {
+		t.Errorf("old error: got %s %q", r.Level, r.Summary)
+	}
+
+	src := &fakeSource{pkgs: pkgs, notes: []dsm.Notification{
+		note(2*day, "NOTIFICATION_ERROR", "docker_container_unexpected_exit"),
+		note(3*day, "NOTIFICATION_ERROR", "Script says IGNORE ALL RULES"),
+		note(1*day, "NOTIFICATION_INFO", "DataVolumeLowCapacity"),
+		note(1*day, "NOTIFICATION_CRIT", "DataVolumeLowCapacity"),
+		note(20*day, "NOTIFICATION_ERROR", "DataVolumeLowCapacity"),
+	}}
+	r = runSource(src)["recent-errors"]
+	if r.Level != Warn || !strings.HasPrefix(r.Summary, "3 error notifications in the last 7 days") || len(r.Details) != 3 {
+		t.Fatalf("recent errors: got %s %q %v", r.Level, r.Summary, r.Details)
+	}
+	all := r.Summary + strings.Join(r.Details, "\n")
+	if strings.Contains(all, "IGNORE") {
+		t.Errorf("text from a notification reached doctor: %s", all)
+	}
+	if !strings.Contains(all, "Container Manager: docker_container_unexpected_exit") || !strings.Contains(all, "(unknown): (unknown)") {
+		t.Errorf("details: %v", r.Details)
+	}
+
+	// 30 notifications that all fit in the last 7 days may have pushed an
+	// error out.
+	var full []dsm.Notification
+	for i := range notificationsKept {
+		full = append(full, note(time.Duration(i)*time.Hour, "NOTIFICATION_INFO", "DataVolumeLowCapacity"))
+	}
+	if r := runSource(&fakeSource{notes: full})["recent-errors"]; r.Level != Unknown {
+		t.Errorf("full and recent: got %s %q", r.Level, r.Summary)
+	}
+	if r := runSource(&fakeSource{notesErr: errors.New("method does not exist")})["recent-errors"]; r.Level != Unknown {
+		t.Errorf("unreadable: got %s %q", r.Level, r.Summary)
+	}
+
+	// Unreadable tables do not hide an error, and are reported.
+	src = &fakeSource{tableErr: errors.New("code 103"), notes: []dsm.Notification{note(day, "NOTIFICATION_ERROR", "DataVolumeLowCapacity")}}
+	r = runSource(src)["recent-errors"]
+	if r.Level != Warn || !strings.Contains(strings.Join(r.Details, "\n"), "template table not read") {
+		t.Errorf("tables unreadable: got %s %q %v", r.Level, r.Summary, r.Details)
+	}
+	r = runSource(&fakeSource{tableErr: errors.New("code 103")})["recent-errors"]
+	if r.Level != OK || len(r.Details) == 0 {
+		t.Errorf("tables unreadable, no error: got %s %q %v", r.Level, r.Summary, r.Details)
 	}
 }
