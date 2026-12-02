@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/babarot/syno/internal/baseline"
 	"github.com/babarot/syno/internal/config"
 	"github.com/babarot/syno/internal/doctor"
 	"github.com/babarot/syno/internal/dsm"
@@ -121,6 +122,7 @@ func runDoctor(ctx context.Context, skip, only []string) (*doctorReport, error) 
 
 // readDoctor runs the checks with a client that is already logged in.
 func readDoctor(ctx context.Context, client *dsm.Client, opts doctor.Options) *doctorReport {
+	opts.Baseline = func(ctx context.Context) (*baseline.Comparison, error) { return baselineCompare(ctx, client) }
 	results := doctor.Run(ctx, client, opts)
 	return &doctorReport{Host: client.Base, Status: exitStatus(doctor.ExitCode(results)), Results: results}
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/babarot/syno/internal/baseline"
 	"github.com/babarot/syno/internal/dsm"
 	"github.com/babarot/syno/internal/notify"
 )
@@ -572,4 +573,53 @@ func nasZone(ctx context.Context, env *Env) (*time.Location, error) {
 		return nil, fmt.Errorf("the NAS's clock is %v off from this machine's", off)
 	}
 	return time.FixedZone("NAS", int(off.Seconds())), nil
+}
+
+// checkBaseline reports what changed since the saved baseline.
+func checkBaseline(ctx context.Context, env *Env) (Result, error) {
+	if env.Baseline == nil {
+		return Result{Level: Skip, Summary: "no baseline saved (syno baseline save makes one)"}, nil
+	}
+	c, err := env.Baseline(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	if c == nil {
+		return Result{Level: Skip, Summary: "no baseline saved (syno baseline save makes one)"}, nil
+	}
+	if !c.Comparable {
+		return Result{Level: Unknown, Summary: "not compared: " + c.Reason}, nil
+	}
+	var f findings
+	n := 0
+	for _, ch := range c.Changes {
+		n += len(ch.Added) + len(ch.Removed)
+		label := ch.Part
+		if ch.Unverified {
+			label += " (unverified)"
+		}
+		switch ch.Weight {
+		case baseline.Fail:
+			f.add(Fail, "%s: %d added, %d removed", label, len(ch.Added), len(ch.Removed))
+		case baseline.Warn:
+			f.add(Warn, "%s: %d added, %d removed", label, len(ch.Added), len(ch.Removed))
+		default:
+			f.issues = append(f.issues, fmt.Sprintf("%s: %d removed", label, len(ch.Removed)))
+		}
+	}
+	for _, u := range c.Uncompared {
+		f.add(Unknown, "%s", u)
+	}
+	if f.level == OK {
+		summary := "no changes since the baseline saved " + c.BaselineCreated
+		if n > 0 {
+			summary = fmt.Sprintf("only removals since the baseline saved %s (syno baseline diff)", c.BaselineCreated)
+		}
+		return Result{Level: OK, Summary: summary, Details: f.issues}, nil
+	}
+	return Result{
+		Level:   f.level,
+		Summary: fmt.Sprintf("%s since the baseline saved %s (syno baseline diff)", plural(n, "change"), c.BaselineCreated),
+		Details: f.issues,
+	}, nil
 }

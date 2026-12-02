@@ -203,3 +203,46 @@ func (c *Client) EventTasks(ctx context.Context) ([]EventTask, error) {
 	}
 	return tasks, nil
 }
+
+// TaskScript returns the script a scheduled task runs. It can hold
+// secrets: callers must not show or store it, only fingerprint it.
+func (c *Client) TaskScript(ctx context.Context, id int) (string, error) {
+	var out struct {
+		Extra struct {
+			Script *string `json:"script"`
+		} `json:"extra"`
+	}
+	params := url.Values{"id": {strconv.Itoa(id)}}
+	if err := c.Call(ctx, "SYNO.Core.TaskScheduler", 3, "get", params, &out); err != nil {
+		return "", err
+	}
+	if out.Extra.Script == nil {
+		return "", fmt.Errorf("SYNO.Core.TaskScheduler.get: the answer has no %q", "extra.script")
+	}
+	return *out.Extra.Script, nil
+}
+
+// EventTaskScripts returns the script of each task triggered by an event,
+// by task name. Like TaskScript, the scripts must only be fingerprinted.
+func (c *Client) EventTaskScripts(ctx context.Context) (map[string]string, error) {
+	var raw json.RawMessage
+	if err := c.Call(ctx, "SYNO.Core.EventScheduler", 1, "list", nil, &raw); err != nil {
+		return nil, err
+	}
+	var tasks []struct {
+		Name      string  `json:"task_name"`
+		Operation *string `json:"operation"`
+	}
+	if err := json.Unmarshal(raw, &tasks); err != nil {
+		return nil, fmt.Errorf("SYNO.Core.EventScheduler.list: decode data: %w", err)
+	}
+	// A task without an operation is left out; the caller fails when it
+	// needs the script of one.
+	scripts := make(map[string]string, len(tasks))
+	for _, t := range tasks {
+		if t.Operation != nil {
+			scripts[t.Name] = *t.Operation
+		}
+	}
+	return scripts, nil
+}

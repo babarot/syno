@@ -25,9 +25,10 @@ $ syno doctor
 ✓ ups                 no UPS is used
 ✓ recent-errors       no error in the last 7 days (30 notifications kept, the oldest 74 days ago)
 ✓ backup              Local Copy 1 last succeeded 7 hours ago, next 2026/12/03 03:00 (integrity checks are not looked at)
+- baseline            no baseline saved (syno baseline save makes one)
 ✓ certificates        2 certificates valid, next expiry in 64 days
 
-12 ok, 2 warn
+12 ok, 2 warn, 1 skip
 ```
 
 syno is not affiliated with or endorsed by Synology Inc. Synology and DSM are trademarks of Synology Inc.
@@ -160,6 +161,7 @@ Runs health checks and reports each as ok, warn, fail, unknown or skip. `syno do
 | `ups` | A UPS DSM watches that is not connected, runs on battery or is low. Ok when no UPS is used; a status syno does not know is unknown |
 | `recent-errors` | Error notifications of DSM's notification center in the last 7 days, by their key, category and time; `syno notification` shows their text. Unknown when DSM keeps so few notifications that the 7 days are not all there |
 | `backup` | Hyper Backup tasks whose last run failed or was partial, whose last success is older than `backup_age_days`, whose scheduled run was missed or schedule is off, or whose settings changed since the last backup. Skipped without Hyper Backup tasks; other backup apps are not checked |
+| `baseline` | Changes since the baseline saved with `syno baseline save`: fails on a new administrator or root script, warns on other changes, unknown for parts it could not compare. Skipped without a baseline |
 | `certificates` | Broken, expired and expiring certificates |
 | `containers` | Running containers that are unhealthy or keep restarting. Stopped ones are only counted. Skipped without Container Manager |
 
@@ -403,6 +405,30 @@ The credentials of the destinations are not read. `syno doctor`'s `backup` check
 ```bash
 syno backup --json
 ```
+
+### baseline
+
+Tells what changed since the baseline you saved: who can sign in, the administrators, the tasks and the scripts they run, and how the NAS can be reached. The baseline is what you checked and accepted, not a recommended configuration.
+
+```console
+$ syno baseline save            # save the state now; later, accept changes by saving again
+$ syno baseline diff
+Changes since the baseline saved 2026-12-02 11:50:
+
+✗ administrators
+    + {"name":"mallory"}
+
+! terminal
+    - {"ssh":false,"ssh_port":22,"telnet":false}
+    + {"ssh":true,"ssh_port":22,"telnet":false}
+$ syno baseline show            # when it was saved, of which NAS, records per part
+```
+
+A new administrator, or an enabled user-defined script that runs as root (added, enabled, changed to root, or with its script changed), fails; other additions and changes warn; removals are only listed. `syno doctor`'s `baseline` check reports the same, and is skipped until a baseline is saved.
+
+Each part is compared as a whole set of records, so a record added under an existing name and a change of state both show. A part that could not be read, that the baseline lacks or that changed shape in a newer syno is not compared and is reported as such; a baseline of another NAS (its serial number differs) is not compared at all. `save` refuses when a part cannot be read, unless `--partial`.
+
+The baseline is kept per profile under `~/.config/syno/baseline/`, readable by you only. It holds user names and a SHA-256 fingerprint of each task's script, never the script, and no email address. `save` asks before replacing a baseline unless `--yes` is given; run it yourself after checking the changes, not through an agent.
 
 ### wake
 

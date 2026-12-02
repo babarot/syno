@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/babarot/syno/internal/baseline"
 	"github.com/babarot/syno/internal/dsm"
 	"github.com/babarot/syno/internal/notify"
 )
@@ -147,6 +148,10 @@ type Env struct {
 	Source     Source
 	Thresholds Thresholds
 	Now        time.Time
+	// Baseline compares the saved baseline with the state now, returning
+	// nil when none is saved. It is nil when the caller has no baseline to
+	// offer.
+	Baseline func(ctx context.Context) (*baseline.Comparison, error)
 }
 
 // Check is one health check.
@@ -172,6 +177,7 @@ var Checks = []Check{
 	{"ups", "A UPS that DSM watches is connected and on line power (ok when no UPS is used)", checkUPS},
 	{"recent-errors", "DSM's notification center has no error in the last 7 days", checkRecentErrors},
 	{"backup", "Hyper Backup tasks succeeded recently, run on schedule and have no pending changes (skipped without Hyper Backup tasks)", checkBackup},
+	{"baseline", "Nothing changed since the baseline you saved with syno baseline save: users, administrators, tasks and access (skipped without a baseline)", checkBaseline},
 	{"certificates", "Certificates are valid and not about to expire", checkCertificates},
 	{"containers", "Running containers are healthy and none keeps restarting (skipped without Container Manager)", checkContainers},
 }
@@ -209,11 +215,13 @@ type Options struct {
 	// Only, when not empty, names the checks to run. The others are left
 	// out of the results entirely.
 	Only []string
+	// Baseline is passed to the baseline check; see Env.
+	Baseline func(ctx context.Context) (*baseline.Comparison, error)
 }
 
 // Run runs the checks. Data is fetched once and shared between checks.
 func Run(ctx context.Context, src Source, opts Options) []Result {
-	env := &Env{Source: newCachedSource(src), Thresholds: opts.Thresholds, Now: opts.Now}
+	env := &Env{Source: newCachedSource(src), Thresholds: opts.Thresholds, Now: opts.Now, Baseline: opts.Baseline}
 	results := make([]Result, 0, len(Checks))
 	for _, c := range Checks {
 		if len(opts.Only) > 0 && !slices.Contains(opts.Only, c.Name) {
