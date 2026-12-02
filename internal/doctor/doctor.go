@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/babarot/syno/internal/dsm"
+	"github.com/babarot/syno/internal/notify"
 )
 
 // Level is the outcome of a check, ordered by severity.
@@ -131,6 +132,8 @@ type Source interface {
 	WebhookNotification(ctx context.Context) (int, error)
 	SMSNotification(ctx context.Context) (bool, int, error)
 	UPS(ctx context.Context) (*dsm.UPS, error)
+	Notifications(ctx context.Context) ([]dsm.Notification, error)
+	NotificationTemplates(ctx context.Context, pkg string) (notify.Table, error)
 }
 
 // Env is passed to every check.
@@ -161,6 +164,7 @@ var Checks = []Check{
 	{"security-advisor", "Security Advisor has no findings, scanned recently, and checks at least half as much as DSM's home checklist", checkSecurityAdvisor},
 	{"notifications", "DSM has a way to deliver notifications: mail, push to a paired device, a webhook or SMS", checkNotifications},
 	{"ups", "A UPS that DSM watches is connected and on line power (ok when no UPS is used)", checkUPS},
+	{"recent-errors", "DSM's notification center has no error in the last 7 days", checkRecentErrors},
 	{"certificates", "Certificates are valid and not about to expire", checkCertificates},
 	{"containers", "Running containers are healthy and none keeps restarting (skipped without Container Manager)", checkContainers},
 }

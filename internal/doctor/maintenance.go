@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/babarot/syno/internal/dsm"
+	"github.com/babarot/syno/internal/notify"
 )
 
 func checkReboot(ctx context.Context, env *Env) (Result, error) {
@@ -312,4 +313,73 @@ func certName(c dsm.Certificate) string {
 		name += " (default)"
 	}
 	return fmt.Sprintf("certificate %q", name)
+}
+
+// notificationsKept is how many notifications DSM keeps (DSM 7.2.2). When
+// it holds that many, older ones may be gone.
+const notificationsKept = 30
+
+// recentWindow is how far back recent-errors looks.
+const recentWindow = 7 * 24 * time.Hour
+
+// checkRecentErrors reports the error notifications of the last 7 days by
+// their template key, category and time only. Their text is not shown:
+// doctor's results go to MCP as they are, with no masking of text that
+// someone other than DSM chose; syno notification shows it masked.
+func checkRecentErrors(ctx context.Context, env *Env) (Result, error) {
+	items, err := env.Source.Notifications(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	since := env.Now.Add(-recentWindow)
+	keys := make([]string, len(items))
+	oldest := env.Now
+	for i, n := range items {
+		keys[i] = n.Title
+		if t := time.Unix(n.Time, 0); t.Before(oldest) {
+			oldest = t
+		}
+	}
+	tables, names, _ := notify.LoadTables(keys,
+		func(pkg string) (notify.Table, error) { return env.Source.NotificationTemplates(ctx, pkg) },
+		func() ([]string, error) {
+			pkgs, err := env.Source.Packages(ctx)
+			ids := make([]string, len(pkgs))
+			for i, p := range pkgs {
+				ids[i] = p.ID
+			}
+			return ids, err
+		})
+
+	var errs []string
+	var other int
+	for _, n := range items {
+		t := time.Unix(n.Time, 0)
+		if t.Before(since) {
+			continue
+		}
+		r := notify.Render(notify.Notification{Key: n.Title, Level: n.Level, Msg: n.Msg}, names, tables, notify.Options{Mask: true})
+		switch r.Level {
+		case "error":
+			errs = append(errs, fmt.Sprintf("%s %s: %s", t.Format("2006-01-02 15:04"), r.Category, r.Key))
+		case "warn", "info":
+		default:
+			// A level DSM uses beyond the three is counted, not dropped.
+			other++
+		}
+	}
+	if other > 0 {
+		errs = append(errs, fmt.Sprintf("%s of a level syno does not know", plural(other, "notification")))
+	}
+	if len(errs) > 0 {
+		return Result{
+			Level:   Warn,
+			Summary: fmt.Sprintf("%s in the last 7 days (syno notification --level error shows them)", plural(len(errs), "error notification")),
+			Details: errs,
+		}, nil
+	}
+	if len(items) >= notificationsKept && oldest.After(since) {
+		return Result{Level: Unknown, Summary: fmt.Sprintf("no error among the %d notifications kept, but the oldest is from %s, so the last 7 days are not all kept", len(items), oldest.Format("2006-01-02"))}, nil
+	}
+	return Result{Level: OK, Summary: fmt.Sprintf("no error in the last 7 days (%d notifications kept, the oldest %s ago)", len(items), days(env.Now.Sub(oldest)))}, nil
 }

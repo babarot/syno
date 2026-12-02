@@ -225,52 +225,22 @@ func readNotifications(ctx context.Context, host string, src notificationSource,
 	return r, nil
 }
 
-// notificationTables reads DSM's templates, and the templates of installed
-// packages one by one until every key is found. It returns the tables, the
-// order to search them in, and the tables that could not be read.
+// notificationTables reads the template tables the notifications need.
 func notificationTables(ctx context.Context, src notificationSource, items []dsm.Notification) (map[string]notify.Table, []string, []string) {
-	tables := map[string]notify.Table{}
-	var (
-		names []string
-		errs  []string
-	)
-	add := func(pkg string) {
-		t, err := src.NotificationTemplates(ctx, pkg)
-		if err != nil {
-			errs = append(errs, err.Error())
-			return
-		}
-		tables[pkg] = t
-		names = append(names, pkg)
+	keys := make([]string, len(items))
+	for i, n := range items {
+		keys[i] = n.Title
 	}
-	missing := func() bool {
-		return slices.ContainsFunc(items, func(n dsm.Notification) bool {
-			_, _, ok := notify.Find(n.Title, names, tables)
-			return !ok
+	return notify.LoadTables(keys,
+		func(pkg string) (notify.Table, error) { return src.NotificationTemplates(ctx, pkg) },
+		func() ([]string, error) {
+			pkgs, err := src.Packages(ctx)
+			ids := make([]string, len(pkgs))
+			for i, p := range pkgs {
+				ids[i] = p.ID
+			}
+			return ids, err
 		})
-	}
-
-	add("dsm")
-	if !missing() {
-		return tables, names, errs
-	}
-	pkgs, err := src.Packages(ctx)
-	if err != nil {
-		errs = append(errs, err.Error())
-		return tables, names, errs
-	}
-	ids := make([]string, 0, len(pkgs))
-	for _, p := range pkgs {
-		ids = append(ids, p.ID)
-	}
-	slices.Sort(ids)
-	for _, id := range ids {
-		add(id)
-		if !missing() {
-			break
-		}
-	}
-	return tables, names, errs
 }
 
 func formatUnix(sec int64) string {
