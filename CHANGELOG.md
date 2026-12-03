@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.7.0](https://github.com/babarot/syno/compare/v0.6.0...v0.7.0) - 2026-12-03
+### New Features
+- Add notifications and ups checks to syno doctor by @babarot in https://github.com/babarot/syno/pull/54
+- Show LAN services and account protection in syno access by @babarot in https://github.com/babarot/syno/pull/53
+- Add syno notification by @babarot in https://github.com/babarot/syno/pull/55
+- Add a recent-errors check to syno doctor by @babarot in https://github.com/babarot/syno/pull/56
+- Add syno backup and a backup check to syno doctor by @babarot in https://github.com/babarot/syno/pull/57
+- Add syno baseline and a baseline check to syno doctor by @babarot in https://github.com/babarot/syno/pull/58
+### Improvements
+- Mask typed text in syno log by default by @babarot in https://github.com/babarot/syno/pull/51
+
 ## [v0.6.0](https://github.com/babarot/syno/compare/v0.5.1...v0.6.0) - 2026-12-01
 ### New Features
 - Add syno account list by @babarot in https://github.com/babarot/syno/pull/47
