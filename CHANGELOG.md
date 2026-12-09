@@ -1,5 +1,7 @@
 # Changelog
 
+## [v0.7.1](https://github.com/babarot/syno/compare/v0.7.0...v0.7.1) - 2026-12-09
+
 ## [v0.7.0](https://github.com/babarot/syno/compare/v0.6.0...v0.7.0) - 2026-12-03
 ### New Features
 - Add notifications and ups checks to syno doctor by @babarot in https://github.com/babarot/syno/pull/54
